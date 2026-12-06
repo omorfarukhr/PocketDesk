@@ -346,15 +346,203 @@ function setupControls() {
     });
   });
 
-  // Direct tap on screen image
-  el("screen-img").addEventListener("click", (e) => {
-    const rect = e.target.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const nx = (e.clientX - rect.left) / rect.width;
-    const ny = (e.clientY - rect.top) / rect.height;
-    sendControl({ type: "mouse_abs", nx, ny });
-    sendControl({ type: "mouse_click", button: "left" });
+  // Screen zoom, pan, tap, and fullscreen controls
+  const screenView = {
+    scale: 1,
+    panX: 0,
+    panY: 0,
+    clickButton: "left",
+    fullscreen: false,
+  };
+
+  const stage = el("screen-stage");
+  const img = el("screen-img");
+  const card = el("screen-card");
+  const normalBar = el("screen-normal-bar");
+  const toolsBar = el("screen-tools-bar");
+  const fsHud = el("fs-hud");
+
+  function applyScreenTransform() {
+    const maxPanX = ((screenView.scale - 1) * stage.clientWidth) / 2;
+    const maxPanY = ((screenView.scale - 1) * stage.clientHeight) / 2;
+    screenView.panX = Math.max(-maxPanX, Math.min(maxPanX, screenView.panX));
+    screenView.panY = Math.max(-maxPanY, Math.min(maxPanY, screenView.panY));
+    img.style.transform = `translate(${screenView.panX}px, ${screenView.panY}px) scale(${screenView.scale})`;
+    const label = `${screenView.scale.toFixed(1)}x`;
+    el("zoom-reset-btn").textContent = label;
+    el("fs-zoom-reset-btn").textContent = label;
+  }
+
+  function setZoom(nextScale) {
+    screenView.scale = Math.max(1, Math.min(4, Math.round(nextScale * 20) / 20));
+    if (screenView.scale <= 1.01) {
+      screenView.scale = 1;
+      screenView.panX = 0;
+      screenView.panY = 0;
+    }
+    applyScreenTransform();
+  }
+
+  function toggleTapMode() {
+    screenView.clickButton = screenView.clickButton === "left" ? "right" : "left";
+    const isRight = screenView.clickButton === "right";
+    el("tap-mode-text").textContent = isRight ? "Tap: Right" : "Tap: Left";
+    el("tap-mode-btn").className = isRight ? "btn btn-sm btn-warning" : "btn btn-sm btn-outline-secondary";
+    el("fs-tap-mode-btn").textContent = isRight ? "R" : "L";
+    el("fs-tap-mode-btn").className = isRight ? "btn btn-sm btn-warning" : "btn btn-sm btn-outline-secondary";
+  }
+
+  function syncFullscreenUi(active) {
+    screenView.fullscreen = active;
+    card.classList.toggle("pd-screen-card-fs", active);
+    normalBar.classList.toggle("d-none", active);
+    toolsBar.classList.toggle("d-none", active);
+    fsHud.classList.toggle("d-none", !active);
+    fsHud.classList.toggle("d-flex", active);
+    setZoom(1);
+  }
+
+  async function enterFullscreen() {
+    syncFullscreenUi(true);
+    if (card.requestFullscreen) {
+      try {
+        await card.requestFullscreen();
+      } catch (_) {}
+    }
+  }
+
+  async function exitFullscreen() {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      try {
+        await document.exitFullscreen();
+      } catch (_) {}
+    }
+    syncFullscreenUi(false);
+  }
+
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && screenView.fullscreen) {
+      syncFullscreenUi(false);
+    }
   });
+
+  el("zoom-in-btn").addEventListener("click", () => setZoom(screenView.scale + 0.5));
+  el("zoom-out-btn").addEventListener("click", () => setZoom(screenView.scale - 0.5));
+  el("zoom-reset-btn").addEventListener("click", () => setZoom(1));
+  el("fs-zoom-in-btn").addEventListener("click", () => setZoom(screenView.scale + 0.5));
+  el("fs-zoom-out-btn").addEventListener("click", () => setZoom(screenView.scale - 0.5));
+  el("fs-zoom-reset-btn").addEventListener("click", () => setZoom(1));
+  el("tap-mode-btn").addEventListener("click", toggleTapMode);
+  el("fs-tap-mode-btn").addEventListener("click", toggleTapMode);
+  el("screen-fullscreen-btn").addEventListener("click", () => {
+    if (screenView.fullscreen) exitFullscreen();
+    else enterFullscreen();
+  });
+  el("fs-exit-btn").addEventListener("click", exitFullscreen);
+  el("fs-type-btn").addEventListener("click", () => {
+    const txt = window.prompt("Type text to PC:");
+    if (txt) sendControl({ type: "type_text", text: txt });
+  });
+
+  function clickAtClientPoint(clientX, clientY) {
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
+    const nx = (clientX - rect.left) / rect.width;
+    const ny = (clientY - rect.top) / rect.height;
+    sendControl({ type: "mouse_abs", nx, ny });
+    sendControl({ type: "mouse_click", button: screenView.clickButton });
+  }
+
+  // Touch pinch-to-zoom, zoomed pan, and accurate tap
+  let sTouchMode = "none";
+  let sStartX = 0;
+  let sStartY = 0;
+  let sLastX = 0;
+  let sLastY = 0;
+  let sMoved = false;
+  let sPinchDist = 0;
+  let sPinchScale = 1;
+  let sPinchMidX = 0;
+  let sPinchMidY = 0;
+  let sLastTouchEnd = 0;
+
+  function touchDist(t1, t2) {
+    return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+  }
+
+  stage.addEventListener("touchstart", (e) => {
+    if (e.target.closest("#fs-hud")) return;
+    e.preventDefault();
+    if (e.touches.length === 1) {
+      sTouchMode = "one";
+      sStartX = e.touches[0].clientX;
+      sStartY = e.touches[0].clientY;
+      sLastX = sStartX;
+      sLastY = sStartY;
+      sMoved = false;
+    } else if (e.touches.length === 2) {
+      sTouchMode = "pinch";
+      sMoved = true;
+      sPinchDist = Math.max(1, touchDist(e.touches[0], e.touches[1]));
+      sPinchScale = screenView.scale;
+      sPinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      sPinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    }
+  });
+
+  stage.addEventListener("touchmove", (e) => {
+    if (e.target.closest("#fs-hud")) return;
+    e.preventDefault();
+    if (sTouchMode === "one" && e.touches.length === 1) {
+      const cx = e.touches[0].clientX;
+      const cy = e.touches[0].clientY;
+      if (Math.hypot(cx - sStartX, cy - sStartY) > 8) {
+        sMoved = true;
+      }
+      if (screenView.scale > 1 && sMoved) {
+        screenView.panX += cx - sLastX;
+        screenView.panY += cy - sLastY;
+        applyScreenTransform();
+      }
+      sLastX = cx;
+      sLastY = cy;
+    } else if (e.touches.length === 2) {
+      sTouchMode = "pinch";
+      sMoved = true;
+      const dist = touchDist(e.touches[0], e.touches[1]);
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      screenView.panX += midX - sPinchMidX;
+      screenView.panY += midY - sPinchMidY;
+      sPinchMidX = midX;
+      sPinchMidY = midY;
+      setZoom(sPinchScale * (dist / sPinchDist));
+    }
+  });
+
+  stage.addEventListener("touchend", (e) => {
+    if (e.target.closest("#fs-hud")) return;
+    e.preventDefault();
+    sLastTouchEnd = Date.now();
+    if (sTouchMode === "one" && !sMoved && e.changedTouches.length === 1) {
+      clickAtClientPoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    }
+    if (e.touches.length === 0) {
+      sTouchMode = "none";
+    }
+  });
+
+  // Mouse support on desktop browsers
+  stage.addEventListener("click", (e) => {
+    if (e.target.closest("#fs-hud") || Date.now() - sLastTouchEnd < 450) return;
+    clickAtClientPoint(e.clientX, e.clientY);
+  });
+
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    setZoom(screenView.scale + (e.deltaY < 0 ? 0.25 : -0.25));
+  }, { passive: false });
 
   // Relative touchpad gestures
   const pad = el("touchpad-area");

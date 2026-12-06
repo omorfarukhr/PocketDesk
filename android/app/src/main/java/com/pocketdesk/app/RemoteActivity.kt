@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -15,6 +16,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -38,6 +40,8 @@ class RemoteActivity : AppCompatActivity() {
     private var allowedHost: String = ""
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var isFullscreen = false
+    private var customFullscreenView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -146,6 +150,35 @@ class RemoteActivity : AppCompatActivity() {
                 fileChooserLauncher.launch(Intent.createChooser(pickerIntent, "Select files to upload"))
                 return true
             }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) return
+                if (customFullscreenView != null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                customFullscreenView = view
+                customViewCallback = callback
+                val decor = window.decorView as FrameLayout
+                decor.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                setFullscreenState(true)
+            }
+
+            override fun onHideCustomView() {
+                val view = customFullscreenView ?: return
+                val decor = window.decorView as FrameLayout
+                decor.removeView(view)
+                customFullscreenView = null
+                customViewCallback?.onCustomViewHidden()
+                customViewCallback = null
+                setFullscreenState(false)
+            }
         }
 
         webView.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
@@ -171,8 +204,10 @@ class RemoteActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (isFullscreen) {
-                    toggleFullscreen()
+                if (customFullscreenView != null) {
+                    webView.webChromeClient?.onHideCustomView()
+                } else if (isFullscreen) {
+                    setFullscreenState(false)
                 } else if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
@@ -187,7 +222,11 @@ class RemoteActivity : AppCompatActivity() {
     }
 
     private fun toggleFullscreen() {
-        isFullscreen = !isFullscreen
+        setFullscreenState(!isFullscreen)
+    }
+
+    private fun setFullscreenState(active: Boolean) {
+        isFullscreen = active
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (isFullscreen) {
             toolbar.visibility = View.GONE
