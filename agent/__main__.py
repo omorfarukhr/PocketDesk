@@ -108,6 +108,10 @@ def main() -> int:
         if qr_png_path.exists() and os.name == "nt":
             os.startfile(str(qr_png_path))  # type: ignore[attr-defined]
 
+    def retry_tunnel() -> None:
+        print("\nRestarting Cloudflare Tunnel...", flush=True)
+        tunnel.restart()
+
     def shutdown_all() -> None:
         tunnel.stop()
         server.should_exit = True
@@ -119,6 +123,7 @@ def main() -> int:
             on_reset_kill=security.reset_kill_switch,
             on_exit=shutdown_all,
             on_show_qr=show_qr,
+            on_retry_tunnel=retry_tunnel,
         )
         tray_ref[0] = tray
         tray.start()

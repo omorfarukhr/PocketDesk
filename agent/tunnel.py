@@ -85,17 +85,24 @@ class TunnelManager:
         if not exe:
             return False
 
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._supervise_loop, daemon=True)
+        self._thread.start()
+        return True
+
+    def _spawn_process(self) -> subprocess.Popen[str]:
+        exe = self.exe_path or find_cloudflared()
+        if not exe:
+            raise FileNotFoundError("cloudflared not found")
         target = f"http://127.0.0.1:{self.local_port}"
         if self.mode == "named" and self.token:
             cmd = [exe, "tunnel", "--no-autoupdate", "run", "--token", self.token]
         else:
             cmd = [exe, "tunnel", "--no-autoupdate", "--url", target]
-
-        self._stop_event.clear()
         popen_kwargs: dict[str, object] = {}
         if os.name == "nt":
             popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        self._proc = subprocess.Popen(
+        return subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -104,34 +111,53 @@ class TunnelManager:
             errors="replace",
             **popen_kwargs,  # type: ignore[arg-type]
         )
-        self._thread = threading.Thread(target=self._read_logs, daemon=True)
-        self._thread.start()
-        return True
 
-    def _read_logs(self) -> None:
-        if not self._proc or not self._proc.stdout:
-            return
-        recent_lines: list[str] = []
-        try:
-            for line in self._proc.stdout:
-                if self._stop_event.is_set():
-                    break
-                stripped = line.strip()
-                if stripped:
-                    recent_lines.append(stripped)
-                    if len(recent_lines) > 10:
-                        recent_lines.pop(0)
-                match = TRYCLOUDFLARE_RE.search(line)
-                if match and not self.public_url:
-                    self.public_url = match.group(0)
-                    if self.on_url:
-                        self.on_url(self.public_url)
-            if not self._stop_event.is_set() and not self.public_url:
-                print("\n[Tunnel Error] cloudflared exited before providing a URL:", flush=True)
-                for err_line in recent_lines[-5:]:
-                    print(f"  {err_line}", flush=True)
-        except Exception as exc:
-            print(f"\n[Tunnel Monitor Error] {exc}", flush=True)
+    def _supervise_loop(self) -> None:
+        max_attempts = 5
+        for attempt in range(1, max_attempts + 1):
+            if self._stop_event.is_set():
+                return
+            try:
+                self._proc = self._spawn_process()
+            except Exception as exc:
+                print(f"\n[Tunnel Error] Failed to start cloudflared: {exc}", flush=True)
+                return
+
+            self.public_url = None
+            recent_lines: list[str] = []
+            try:
+                assert self._proc.stdout is not None
+                for line in self._proc.stdout:
+                    if self._stop_event.is_set():
+                        return
+                    stripped = line.strip()
+                    if stripped:
+                        recent_lines.append(stripped)
+                        if len(recent_lines) > 10:
+                            recent_lines.pop(0)
+                    match = TRYCLOUDFLARE_RE.search(line)
+                    if match and not self.public_url:
+                        self.public_url = match.group(0)
+                        if self.on_url:
+                            self.on_url(self.public_url)
+            except Exception as exc:
+                print(f"\n[Tunnel Monitor Error] {exc}", flush=True)
+
+            if self._stop_event.is_set() or self.public_url:
+                return
+
+            print("\n[Tunnel Notice] cloudflared exited before providing a URL:", flush=True)
+            for err_line in recent_lines[-3:]:
+                print(f"  {err_line}", flush=True)
+            if attempt < max_attempts:
+                wait_sec = 15 * attempt
+                print(f"Retrying tunnel in {wait_sec}s (attempt {attempt + 1}/{max_attempts})...", flush=True)
+                if self._stop_event.wait(wait_sec):
+                    return
+
+    def restart(self) -> bool:
+        self.stop()
+        return self.start()
 
     def stop(self) -> None:
         self._stop_event.set()

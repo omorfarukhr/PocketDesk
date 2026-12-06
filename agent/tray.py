@@ -28,12 +28,14 @@ class TrayController:
         on_reset_kill: Callable[[], None],
         on_exit: Callable[[], None],
         on_show_qr: Callable[[], None] | None = None,
+        on_retry_tunnel: Callable[[], None] | None = None,
     ) -> None:
         self.on_new_pairing = on_new_pairing
         self.on_kill_switch = on_kill_switch
         self.on_reset_kill = on_reset_kill
         self.on_exit = on_exit
         self.on_show_qr = on_show_qr
+        self.on_retry_tunnel = on_retry_tunnel
         self._icon: pystray.Icon | None = None
         self._thread: threading.Thread | None = None
 
@@ -43,6 +45,8 @@ class TrayController:
         ]
         if self.on_show_qr is not None:
             items.append(pystray.MenuItem("Show Pairing QR", self._handle_show_qr))
+        if self.on_retry_tunnel is not None:
+            items.append(pystray.MenuItem("Retry Tunnel", self._handle_retry_tunnel))
         items.extend(
             [
                 pystray.MenuItem("Panic Kill Switch (Disconnect All)", self._handle_kill),
@@ -76,6 +80,10 @@ class TrayController:
     def _handle_show_qr(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
         if self.on_show_qr:
             self.on_show_qr()
+
+    def _handle_retry_tunnel(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        if self.on_retry_tunnel:
+            self.on_retry_tunnel()
 
     def _handle_kill(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
         self.on_kill_switch()
