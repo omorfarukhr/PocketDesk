@@ -6,18 +6,23 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,22 +31,40 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
 
 class RemoteActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_URL = "extra_url"
         const val EXTRA_LABEL = "extra_label"
+        private const val MAX_AUTO_RETRIES = 6
+        private const val RETRY_DELAY_MS = 2500L
     }
 
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
     private lateinit var toolbar: MaterialToolbar
+    private lateinit var retryOverlay: LinearLayout
+    private lateinit var retryStatus: TextView
+    private lateinit var retrySpinner: ProgressBar
+
+    private var targetUrl: String = ""
     private var allowedHost: String = ""
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var isFullscreen = false
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var retryCount = 0
+    private var hadMainFrameError = false
+    private val retryRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && targetUrl.isNotBlank()) {
+            hadMainFrameError = false
+            webView.loadUrl(targetUrl)
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -73,19 +96,36 @@ class RemoteActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_remote)
 
-        val targetUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
+        targetUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val label = intent.getStringExtra(EXTRA_LABEL) ?: getString(R.string.app_name)
         allowedHost = Uri.parse(targetUrl).host.orEmpty().lowercase()
 
         toolbar = findViewById(R.id.remote_toolbar)
         progressBar = findViewById(R.id.remote_progress)
         webView = findViewById(R.id.remote_webview)
+        retryOverlay = findViewById(R.id.retry_overlay)
+        retryStatus = findViewById(R.id.retry_status)
+        retrySpinner = findViewById(R.id.retry_spinner)
+
+        findViewById<MaterialButton>(R.id.btn_retry_now).setOnClickListener {
+            mainHandler.removeCallbacks(retryRunnable)
+            retryCount = 0
+            hadMainFrameError = false
+            retrySpinner.visibility = View.VISIBLE
+            retryStatus.text = "Connecting to tunnel..."
+            if (targetUrl.isNotBlank()) {
+                webView.loadUrl(targetUrl)
+            }
+        }
 
         toolbar.title = label
         toolbar.setNavigationOnClickListener { finish() }
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_reload -> {
+                    mainHandler.removeCallbacks(retryRunnable)
+                    retryCount = 0
+                    hadMainFrameError = false
                     webView.reload()
                     true
                 }
@@ -119,9 +159,39 @@ class RemoteActivity : AppCompatActivity() {
                 if (isSameHost) {
                     return false
                 }
-                // Prevent external origins from hijacking the authenticated remote session
                 Toast.makeText(this@RemoteActivity, "Blocked external navigation.", Toast.LENGTH_SHORT).show()
                 return true
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame != true) return
+                hadMainFrameError = true
+                webView.visibility = View.INVISIBLE
+                retryOverlay.visibility = View.VISIBLE
+
+                if (retryCount < MAX_AUTO_RETRIES) {
+                    retryCount += 1
+                    retrySpinner.visibility = View.VISIBLE
+                    retryStatus.text = "Waiting for tunnel DNS/VPN route (attempt $retryCount/$MAX_AUTO_RETRIES)..."
+                    mainHandler.removeCallbacks(retryRunnable)
+                    mainHandler.postDelayed(retryRunnable, RETRY_DELAY_MS)
+                } else {
+                    retrySpinner.visibility = View.GONE
+                    val desc = error?.description?.toString().orEmpty()
+                    retryStatus.text = "Could not reach tunnel ($desc). Verify PocketDesk is running on PC, then tap Retry Now."
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (!hadMainFrameError) {
+                    retryCount = 0
+                    retryOverlay.visibility = View.GONE
+                    webView.visibility = View.VISIBLE
+                }
             }
         }
 
@@ -239,6 +309,7 @@ class RemoteActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(retryRunnable)
         fileUploadCallback?.onReceiveValue(null)
         fileUploadCallback = null
         webView.destroy()

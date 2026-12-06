@@ -5,11 +5,13 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import urllib.request
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlparse
 
 TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNORECASE)
 CLOUDFLARED_WIN_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
@@ -124,6 +126,8 @@ class TunnelManager:
                 return
 
             self.public_url = None
+            pending_url: str | None = None
+            notified = False
             recent_lines: list[str] = []
             try:
                 assert self._proc.stdout is not None
@@ -136,8 +140,13 @@ class TunnelManager:
                         if len(recent_lines) > 10:
                             recent_lines.pop(0)
                     match = TRYCLOUDFLARE_RE.search(line)
-                    if match and not self.public_url:
-                        self.public_url = match.group(0)
+                    if match and not pending_url:
+                        pending_url = match.group(0)
+                        print(f"Tunnel assigned: {pending_url} (waiting for edge registration & DNS...)", flush=True)
+                    if pending_url and not notified and "Registered tunnel connection" in line:
+                        self._wait_dns_ready(pending_url)
+                        self.public_url = pending_url
+                        notified = True
                         if self.on_url:
                             self.on_url(self.public_url)
             except Exception as exc:
@@ -154,6 +163,21 @@ class TunnelManager:
                 print(f"Retrying tunnel in {wait_sec}s (attempt {attempt + 1}/{max_attempts})...", flush=True)
                 if self._stop_event.wait(wait_sec):
                     return
+
+    def _wait_dns_ready(self, url: str, timeout_sec: float = 10.0) -> None:
+        host = urlparse(url).hostname
+        if not host:
+            return
+        deadline = threading.Event()
+        elapsed = 0.0
+        while elapsed < timeout_sec and not self._stop_event.is_set():
+            try:
+                socket.getaddrinfo(host, 443)
+                return
+            except OSError:
+                if deadline.wait(0.8):
+                    return
+                elapsed += 0.8
 
     def restart(self) -> bool:
         self.stop()
