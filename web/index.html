@@ -151,60 +151,70 @@
                 <i class="bi bi-zoom-in" aria-hidden="true"></i>
               </button>
               <button id="fs-tap-mode-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Toggle tap click button">L</button>
-              <button id="fs-dock-toggle-btn" type="button" class="btn btn-sm btn-outline-info" aria-label="Toggle floating mouse and keyboard dock">
+              <button id="fs-dock-toggle-btn" type="button" class="btn btn-sm btn-info" aria-label="Toggle laptop touchpad">
                 <i class="bi bi-mouse" aria-hidden="true"></i>
+              </button>
+              <button id="fs-keys-toggle-btn" type="button" class="btn btn-sm btn-outline-info" aria-label="Toggle keyboard and shortcuts">
+                <i class="bi bi-keyboard" aria-hidden="true"></i>
+              </button>
+              <button id="fs-rotate-btn" type="button" class="btn btn-sm btn-outline-light" aria-label="Toggle landscape orientation">
+                <i class="bi bi-phone-landscape" aria-hidden="true"></i>
               </button>
               <button id="fs-exit-btn" type="button" class="btn btn-sm btn-danger" aria-label="Exit fullscreen">
                 <i class="bi bi-fullscreen-exit" aria-hidden="true"></i>
               </button>
             </div>
 
-            <!-- Draggable Fullscreen Floating Mouse, Keyboard and Quick Actions Dock -->
-            <div id="fs-floating-dock" class="pd-fs-dock d-none" role="region" aria-label="Floating controls">
-              <div class="pd-fs-dock-header d-flex align-items-center justify-content-between gap-2 px-2 py-1">
-                <button id="fs-dock-drag-handle" type="button" class="btn btn-sm btn-dark pd-drag-handle flex-grow-1 text-start" aria-label="Drag floating controls handle. Use arrow keys to move.">
+            <!-- Resizable Draggable Laptop Touchpad Dock -->
+            <div id="fs-floating-dock" class="pd-fs-dock pd-dock-md d-none" role="region" aria-label="Floating laptop touchpad">
+              <div class="pd-fs-dock-header d-flex align-items-center justify-content-between gap-1 px-2 py-1">
+                <button id="fs-dock-drag-handle" type="button" class="btn btn-sm btn-dark pd-drag-handle flex-grow-1 text-start py-1" aria-label="Drag touchpad handle. Use arrow keys to move.">
                   <i class="bi bi-grip-horizontal me-1 text-info" aria-hidden="true"></i>
-                  <span class="small fw-semibold">Move Pad</span>
+                  <span class="small fw-semibold">Touchpad</span>
                 </button>
-                <button id="fs-dock-collapse-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Minimize or expand floating controls">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Touchpad size">
+                  <button type="button" class="btn btn-outline-secondary dock-size-btn" data-size="sm">S</button>
+                  <button type="button" class="btn btn-info dock-size-btn active" data-size="md">M</button>
+                  <button type="button" class="btn btn-outline-secondary dock-size-btn" data-size="lg">L</button>
+                </div>
+                <button id="fs-drag-lock-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Toggle mouse drag lock">Drag</button>
+                <button id="fs-dock-collapse-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Minimize or expand touchpad">
                   <i class="bi bi-chevron-down" aria-hidden="true"></i>
                 </button>
               </div>
-              <div id="fs-dock-body" class="p-2 vstack gap-2">
-                <div id="fs-touchpad" class="pd-fs-touchpad">
-                  <span class="small text-secondary">Swipe to move cursor, tap left, 2-finger tap right</span>
+              <div id="fs-dock-body" class="pd-fs-dock-body p-2 d-flex flex-column gap-1">
+                <div id="fs-touchpad" class="pd-fs-touchpad flex-grow-1">
+                  <span class="small text-secondary px-2">1-finger move/tap, hold+drag, 2-finger scroll/right-click</span>
                 </div>
                 <div class="d-flex gap-1">
-                  <button id="fs-left-btn" type="button" class="btn btn-sm btn-outline-light flex-fill">Left</button>
-                  <button id="fs-dbl-btn" type="button" class="btn btn-sm btn-outline-light flex-fill">2x</button>
-                  <button id="fs-right-btn" type="button" class="btn btn-sm btn-outline-light flex-fill">Right</button>
-                  <button id="fs-scroll-up-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Scroll up">
-                    <i class="bi bi-arrow-up" aria-hidden="true"></i>
-                  </button>
-                  <button id="fs-scroll-down-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Scroll down">
-                    <i class="bi bi-arrow-down" aria-hidden="true"></i>
-                  </button>
+                  <button id="fs-left-btn" type="button" class="btn btn-sm btn-outline-light flex-fill pd-trackpad-btn">Left</button>
+                  <button id="fs-right-btn" type="button" class="btn btn-sm btn-outline-light flex-fill pd-trackpad-btn">Right</button>
                 </div>
-                <form id="fs-type-form" class="input-group input-group-sm">
-                  <input id="fs-type-input" type="text" class="form-control" placeholder="Type to PC..." aria-label="Type text to PC">
-                  <button type="submit" class="btn btn-info" aria-label="Send text">
-                    <i class="bi bi-send" aria-hidden="true"></i>
-                  </button>
-                  <button id="fs-enter-btn" type="button" class="btn btn-outline-light" aria-label="Press Enter">
-                    <i class="bi bi-arrow-return-left" aria-hidden="true"></i>
-                  </button>
-                </form>
-                <div class="d-flex flex-wrap gap-1">
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="ESC">Esc</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="TAB">Tab</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="BACKSPACE">Bksp</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="WIN">Win</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="ALT,TAB">Alt+Tab</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="WIN,D">Desktop</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="CTRL,C">Ctrl+C</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="CTRL,V">Ctrl+V</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="CTRL,SHIFT,ESC">TaskMgr</button>
-                </div>
+                <button id="fs-dock-resize-handle" type="button" class="pd-resize-handle" aria-label="Resize touchpad corner"></button>
+              </div>
+            </div>
+
+            <!-- Collapsible Floating Keyboard & Shortcut Drawer -->
+            <div id="fs-keys-drawer" class="pd-fs-keys d-none p-2 vstack gap-2" role="region" aria-label="Fullscreen keyboard and shortcuts">
+              <form id="fs-type-form" class="input-group input-group-sm">
+                <input id="fs-type-input" type="text" class="form-control" placeholder="Type to PC..." aria-label="Type text to PC">
+                <button type="submit" class="btn btn-info" aria-label="Send text">
+                  <i class="bi bi-send" aria-hidden="true"></i>
+                </button>
+                <button id="fs-enter-btn" type="button" class="btn btn-outline-light" aria-label="Press Enter">
+                  <i class="bi bi-arrow-return-left" aria-hidden="true"></i>
+                </button>
+              </form>
+              <div class="d-flex flex-wrap gap-1">
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="ESC">Esc</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="TAB">Tab</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="BACKSPACE">Bksp</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="WIN">Win</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="ALT,TAB">Alt+Tab</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="WIN,D">Desktop</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="CTRL,C">Ctrl+C</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="CTRL,V">Ctrl+V</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary hotkey-btn" data-keys="CTRL,SHIFT,ESC">TaskMgr</button>
               </div>
             </div>
 
@@ -217,7 +227,7 @@
           <div id="touchpad-area" class="pd-touchpad">
             <div class="text-center px-3">
               <i class="bi bi-hand-index-thumb fs-4 d-block mb-1" aria-hidden="true"></i>
-              <span class="small">Drag to move cursor, tap to left-click, 2-finger tap to right-click</span>
+              <span class="small">Laptop Touchpad: 1-finger move/tap, hold+drag, 2-finger scroll &amp; right-click</span>
             </div>
           </div>
           <div class="row g-2">

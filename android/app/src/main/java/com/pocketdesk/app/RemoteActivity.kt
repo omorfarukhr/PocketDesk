@@ -3,6 +3,7 @@ package com.pocketdesk.app
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -297,6 +298,11 @@ class RemoteActivity : AppCompatActivity() {
 
     private fun setFullscreenState(active: Boolean) {
         isFullscreen = active
+        requestedOrientation = if (isFullscreen) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (isFullscreen) {
             toolbar.visibility = View.GONE
