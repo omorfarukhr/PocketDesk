@@ -1,0 +1,55 @@
+# Environments & local secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.local.json
+*.local.yml
+*.local.yaml
+secrets.*
+
+# Certificates, private keys, and tunnel credentials
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+cert.pem
+credentials.json
+tunnel-config.yml
+tunnel-config.yaml
+cloudflared*.yml
+cloudflared*.yaml
+
+# Runtime state, logs, databases, paired devices
+*.log
+*.jsonl
+*.db
+*.sqlite
+*.sqlite3
+devices.json
+pairing.json
+audit/
+runtime/
+state/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Build artifacts
+node_modules/
+dist/
+build/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/

@@ -1,0 +1,100 @@
+"""VPN-proof outbound tunnel manager using Cloudflare Tunnel (cloudflared)."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+from typing import Callable
+
+TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNORECASE)
+
+
+def find_cloudflared() -> str | None:
+    """Locate cloudflared binary on PATH or standard Windows install locations."""
+    found = shutil.which("cloudflared")
+    if found:
+        return found
+    if os.name == "nt":
+        candidates = [
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "cloudflared" / "cloudflared.exe",
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "cloudflared" / "cloudflared.exe",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "cloudflared.exe",
+        ]
+        for cand in candidates:
+            if cand.exists():
+                return str(cand)
+    return None
+
+
+class TunnelManager:
+    """Starts and supervises an outbound-only cloudflared tunnel to localhost."""
+
+    def __init__(
+        self,
+        local_port: int,
+        mode: str = "quick",
+        token: str | None = None,
+        on_url: Callable[[str], None] | None = None,
+    ) -> None:
+        self.local_port = local_port
+        self.mode = mode
+        self.token = token
+        self.on_url = on_url
+        self.public_url: str | None = None
+        self._proc: subprocess.Popen[str] | None = None
+        self._thread: threading.Thread | None = None
+        self._stop_event = threading.Event()
+
+    def start(self) -> bool:
+        exe = find_cloudflared()
+        if not exe:
+            return False
+
+        target = f"http://127.0.0.1:{self.local_port}"
+        if self.mode == "named" and self.token:
+            cmd = [exe, "tunnel", "--no-autoupdate", "run", "--token", self.token]
+        else:
+            cmd = [exe, "tunnel", "--no-autoupdate", "--url", target]
+
+        self._stop_event.clear()
+        self._proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self._thread = threading.Thread(target=self._read_logs, daemon=True)
+        self._thread.start()
+        return True
+
+    def _read_logs(self) -> None:
+        if not self._proc or not self._proc.stdout:
+            return
+        for line in self._proc.stdout:
+            if self._stop_event.is_set():
+                break
+            match = TRYCLOUDFLARE_RE.search(line)
+            if match and not self.public_url:
+                self.public_url = match.group(0)
+                if self.on_url:
+                    self.on_url(self.public_url)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._proc is not None:
+            try:
+                self._proc.terminate()
+                self._proc.wait(timeout=3)
+            except Exception:
+                try:
+                    self._proc.kill()
+                except Exception:
+                    pass
+            self._proc = None
+        self.public_url = None

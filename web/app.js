@@ -1,0 +1,944 @@
+"use strict";
+
+const state = {
+  token: sessionStorage.getItem("pd_token") || "",
+  deviceId: localStorage.getItem("pd_device_id") || "",
+  controlWs: null,
+  termWs: null,
+  streaming: false,
+  currentDir: "",
+  parentDir: null,
+  reconnectTimer: null,
+  lastFrameUrl: null,
+};
+
+const el = (id) => document.getElementById(id);
+
+function showAlert(message, variant = "danger") {
+  const box = el("global-alert");
+  box.className = `alert alert-${variant}`;
+  box.textContent = message;
+  box.classList.remove("d-none");
+  window.setTimeout(() => box.classList.add("d-none"), 5000);
+}
+
+async function apiFetch(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (state.token) {
+    headers.set("Authorization", `Bearer ${state.token}`);
+  }
+  const res = await fetch(path, {
+    credentials: "same-origin",
+    ...options,
+    headers,
+  });
+  if (res.status === 401) {
+    handleAuthLost();
+    throw new Error("Session expired. Please sign in.");
+  }
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const data = await res.json();
+      if (data && data.detail) detail = data.detail;
+    } catch (_) {}
+    throw new Error(detail);
+  }
+  const ct = res.headers.get("content-type") || "";
+  return ct.includes("application/json") ? res.json() : res;
+}
+
+function handleAuthLost() {
+  state.token = "";
+  sessionStorage.removeItem("pd_token");
+  if (state.controlWs) state.controlWs.close();
+  if (state.termWs) state.termWs.close();
+  el("auth-view").classList.remove("d-none");
+  el("app-views").classList.add("d-none");
+  el("bottom-nav").classList.add("d-none");
+  el("logout-btn").hidden = true;
+  el("sudo-badge-btn").hidden = true;
+  el("conn-badge").className = "badge text-bg-secondary";
+  el("conn-badge").textContent = "Offline";
+}
+
+function enterApp() {
+  el("auth-view").classList.add("d-none");
+  el("app-views").classList.remove("d-none");
+  el("bottom-nav").classList.remove("d-none");
+  el("logout-btn").hidden = false;
+  el("sudo-badge-btn").hidden = false;
+  connectControlWs();
+  loadMonitors();
+  refreshAuthStatus();
+}
+
+// --- PWA Install ---
+function setupInstall() {
+  const installBtn = el("install-app-btn");
+  const supportsWebInstall = typeof Navigator.prototype.install === "function";
+  let deferredPrompt = null;
+
+  if (supportsWebInstall) installBtn.hidden = false;
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredPrompt = event;
+    if (!supportsWebInstall) installBtn.hidden = false;
+  });
+
+  installBtn.addEventListener("click", async () => {
+    if (installBtn.getAttribute("aria-disabled") === "true") return;
+    installBtn.setAttribute("aria-disabled", "true");
+    try {
+      if (supportsWebInstall) {
+        await navigator.install();
+        installBtn.hidden = true;
+      } else if (deferredPrompt) {
+        const promptEvent = deferredPrompt;
+        deferredPrompt = null;
+        await promptEvent.prompt();
+        await promptEvent.userChoice;
+        installBtn.hidden = true;
+      }
+    } catch (_) {
+    } finally {
+      installBtn.removeAttribute("aria-disabled");
+    }
+  });
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+}
+
+// --- Auth Forms ---
+function setupAuth() {
+  if (state.deviceId) {
+    el("login-device-id").value = state.deviceId;
+  }
+
+  el("tab-pair-btn").addEventListener("click", () => {
+    el("tab-pair-btn").classList.add("active");
+    el("tab-login-btn").classList.remove("active");
+    el("pair-form").classList.remove("d-none");
+    el("login-form").classList.add("d-none");
+  });
+
+  el("tab-login-btn").addEventListener("click", () => {
+    el("tab-login-btn").classList.add("active");
+    el("tab-pair-btn").classList.remove("active");
+    el("login-form").classList.remove("d-none");
+    el("pair-form").classList.add("d-none");
+  });
+
+  el("pair-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const data = await apiFetch("/api/auth/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pairing_code: el("pair-code").value.trim(),
+          device_name: el("pair-device-name").value.trim(),
+          passphrase: el("pair-passphrase").value,
+        }),
+      });
+      state.token = data.token;
+      state.deviceId = data.device_id;
+      sessionStorage.setItem("pd_token", data.token);
+      localStorage.setItem("pd_device_id", data.device_id);
+      el("login-device-id").value = data.device_id;
+      enterApp();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  el("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const data = await apiFetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          device_id: el("login-device-id").value.trim(),
+          passphrase: el("login-passphrase").value,
+        }),
+      });
+      state.token = data.token;
+      state.deviceId = data.device_id;
+      sessionStorage.setItem("pd_token", data.token);
+      localStorage.setItem("pd_device_id", data.device_id);
+      enterApp();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  el("logout-btn").addEventListener("click", async () => {
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } catch (_) {}
+    handleAuthLost();
+  });
+}
+
+async function refreshAuthStatus() {
+  try {
+    const data = await apiFetch("/api/auth/status");
+    const badge = el("sudo-badge-btn");
+    const label = el("sudo-badge-text");
+    if (data.sudo_active) {
+      badge.className = "btn btn-sm btn-success";
+      label.textContent = "Sudo On";
+    } else {
+      badge.className = "btn btn-sm btn-outline-warning";
+      label.textContent = "Locked";
+    }
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
+// --- Navigation ---
+function switchView(viewName) {
+  document.querySelectorAll("#app-views > div").forEach((div) => div.classList.add("d-none"));
+  el(`view-${viewName}`).classList.remove("d-none");
+  document.querySelectorAll(".pd-nav-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === viewName);
+  });
+
+  if (viewName === "files" && !state.currentDir) loadRoots();
+  if (viewName === "system") {
+    loadStats();
+    loadProcesses();
+  }
+  if (viewName === "security") loadSecurityView();
+}
+
+function setupNav() {
+  document.querySelectorAll(".pd-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+  el("sudo-badge-btn").addEventListener("click", () => switchView("security"));
+}
+
+// --- WebSocket Control & Screen ---
+function wsUrl(path) {
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}${path}`;
+}
+
+function sendControl(payload) {
+  if (state.controlWs && state.controlWs.readyState === WebSocket.OPEN) {
+    state.controlWs.send(JSON.stringify(payload));
+  }
+}
+
+function connectControlWs() {
+  if (!state.token) return;
+  if (state.controlWs && state.controlWs.readyState <= 1) return;
+
+  const badge = el("conn-badge");
+  badge.className = "badge text-bg-warning";
+  badge.textContent = "Connecting";
+
+  const ws = new WebSocket(wsUrl("/ws/control"));
+  ws.binaryType = "blob";
+  state.controlWs = ws;
+
+  ws.addEventListener("open", () => {
+    ws.send(JSON.stringify({ type: "auth", token: state.token }));
+  });
+
+  ws.addEventListener("message", (event) => {
+    if (event.data instanceof Blob) {
+      if (state.lastFrameUrl) URL.revokeObjectURL(state.lastFrameUrl);
+      state.lastFrameUrl = URL.createObjectURL(event.data);
+      el("screen-img").src = state.lastFrameUrl;
+      return;
+    }
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.type === "auth_ok") {
+        badge.className = "badge text-bg-success";
+        badge.textContent = "Connected";
+        if (state.streaming) startScreenStream();
+      } else if (msg.type === "ping") {
+        ws.send(JSON.stringify({ type: "pong" }));
+      }
+    } catch (_) {}
+  });
+
+  ws.addEventListener("close", () => {
+    badge.className = "badge text-bg-secondary";
+    badge.textContent = "Reconnecting";
+    if (state.token) {
+      window.clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = window.setTimeout(connectControlWs, 2500);
+    }
+  });
+}
+
+async function loadMonitors() {
+  try {
+    const data = await apiFetch("/api/monitors");
+    const sel = el("monitor-select");
+    sel.replaceChildren();
+    data.monitors.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = String(m.index);
+      opt.textContent = `Display ${m.index} (${m.width}x${m.height})`;
+      sel.appendChild(opt);
+    });
+  } catch (_) {}
+}
+
+function startScreenStream() {
+  state.streaming = true;
+  sendControl({
+    type: "screen_start",
+    monitor: Number(el("monitor-select").value || 1),
+    quality: Number(el("quality-select").value || 65),
+    fps: Number(el("fps-select").value || 8),
+    max_width: 1280,
+  });
+  const btn = el("stream-toggle-btn");
+  btn.className = "btn btn-sm btn-outline-danger";
+  btn.replaceChildren();
+  const icon = document.createElement("i");
+  icon.className = "bi bi-stop-fill me-1";
+  icon.setAttribute("aria-hidden", "true");
+  btn.append(icon, document.createTextNode("Stop Screen"));
+}
+
+function stopScreenStream() {
+  state.streaming = false;
+  sendControl({ type: "screen_stop" });
+  const btn = el("stream-toggle-btn");
+  btn.className = "btn btn-sm btn-info";
+  btn.replaceChildren();
+  const icon = document.createElement("i");
+  icon.className = "bi bi-play-fill me-1";
+  icon.setAttribute("aria-hidden", "true");
+  btn.append(icon, document.createTextNode("Start Screen"));
+}
+
+function setupControls() {
+  el("stream-toggle-btn").addEventListener("click", () => {
+    if (state.streaming) stopScreenStream();
+    else startScreenStream();
+  });
+
+  ["monitor-select", "quality-select", "fps-select"].forEach((id) => {
+    el(id).addEventListener("change", () => {
+      if (state.streaming) {
+        sendControl({
+          type: "screen_config",
+          monitor: Number(el("monitor-select").value || 1),
+          quality: Number(el("quality-select").value || 65),
+          fps: Number(el("fps-select").value || 8),
+          max_width: 1280,
+        });
+      }
+    });
+  });
+
+  // Direct tap on screen image
+  el("screen-img").addEventListener("click", (e) => {
+    const rect = e.target.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+    sendControl({ type: "mouse_abs", nx, ny });
+    sendControl({ type: "mouse_click", button: "left" });
+  });
+
+  // Relative touchpad gestures
+  const pad = el("touchpad-area");
+  let lastX = 0;
+  let lastY = 0;
+  let moved = false;
+  let maxTouches = 0;
+
+  pad.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    maxTouches = Math.max(maxTouches, e.touches.length);
+    if (e.touches.length === 1) {
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+      moved = false;
+    }
+  });
+
+  pad.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1) {
+      const dx = Math.round((e.touches[0].clientX - lastX) * 1.8);
+      const dy = Math.round((e.touches[0].clientY - lastY) * 1.8);
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+      if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+        moved = true;
+        sendControl({ type: "mouse_move", dx, dy });
+      }
+    }
+  });
+
+  pad.addEventListener("touchend", (e) => {
+    e.preventDefault();
+    if (e.touches.length === 0) {
+      if (!moved) {
+        sendControl({ type: "mouse_click", button: maxTouches >= 2 ? "right" : "left" });
+      }
+      maxTouches = 0;
+    }
+  });
+
+  el("mouse-left-btn").addEventListener("click", () => sendControl({ type: "mouse_click", button: "left" }));
+  el("mouse-dbl-btn").addEventListener("click", () => sendControl({ type: "mouse_click", button: "left", double: true }));
+  el("mouse-right-btn").addEventListener("click", () => sendControl({ type: "mouse_click", button: "right" }));
+  el("scroll-up-btn").addEventListener("click", () => sendControl({ type: "mouse_scroll", delta: 3 }));
+  el("scroll-down-btn").addEventListener("click", () => sendControl({ type: "mouse_scroll", delta: -3 }));
+
+  el("type-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const val = el("type-input").value;
+    if (val) {
+      sendControl({ type: "type_text", text: val });
+      el("type-input").value = "";
+    }
+  });
+  el("enter-key-btn").addEventListener("click", () => sendControl({ type: "hotkey", keys: ["ENTER"] }));
+  document.querySelectorAll(".hotkey-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      sendControl({ type: "hotkey", keys: btn.dataset.keys.split(",") });
+    });
+  });
+}
+
+// --- File Manager & Chunked Upload ---
+async function loadRoots() {
+  try {
+    const data = await apiFetch("/api/files/roots");
+    state.currentDir = "";
+    state.parentDir = null;
+    el("files-current-path").textContent = "Drives and Shortcuts";
+    const list = el("files-list");
+    list.replaceChildren();
+
+    data.roots.forEach((r) => {
+      const row = document.createElement("div");
+      row.className = "pd-file-row d-flex align-items-center justify-content-between p-2";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-link text-start text-decoration-none text-light flex-grow-1";
+      const icon = document.createElement("i");
+      icon.className = r.type === "drive" ? "bi bi-hdd me-2 text-info" : "bi bi-folder me-2 text-warning";
+      btn.append(icon, document.createTextNode(r.name));
+      btn.addEventListener("click", () => loadDir(r.path));
+      row.appendChild(btn);
+      list.appendChild(row);
+    });
+  } catch (err) {
+    showAlert(err.message);
+  }
+}
+
+async function loadDir(path) {
+  try {
+    const data = await apiFetch(`/api/files/list?path=${encodeURIComponent(path)}`);
+    state.currentDir = data.path;
+    state.parentDir = data.parent;
+    el("files-current-path").textContent = data.path;
+    const list = el("files-list");
+    list.replaceChildren();
+
+    if (data.entries.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "p-3 text-secondary small text-center";
+      empty.textContent = "Folder is empty.";
+      list.appendChild(empty);
+      return;
+    }
+
+    data.entries.forEach((entry) => {
+      const row = document.createElement("div");
+      row.className = "pd-file-row d-flex align-items-center justify-content-between gap-2 p-2";
+
+      const left = document.createElement("button");
+      left.type = "button";
+      left.className = "btn btn-link text-start text-decoration-none text-light flex-grow-1 text-truncate";
+      const icon = document.createElement("i");
+      icon.className = entry.is_dir ? "bi bi-folder-fill me-2 text-warning" : "bi bi-file-earmark me-2 text-info";
+      left.append(icon, document.createTextNode(entry.name));
+      if (entry.is_dir) {
+        left.addEventListener("click", () => loadDir(entry.path));
+      } else {
+        const sizeBadge = document.createElement("span");
+        sizeBadge.className = "small text-secondary ms-2";
+        sizeBadge.textContent = formatBytes(entry.size);
+        left.appendChild(sizeBadge);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "d-flex gap-1";
+
+      const dlBtn = document.createElement("a");
+      dlBtn.className = "btn btn-sm btn-outline-info";
+      dlBtn.href = entry.is_dir
+        ? `/api/files/download-zip?path=${encodeURIComponent(entry.path)}`
+        : `/api/files/download?path=${encodeURIComponent(entry.path)}`;
+      dlBtn.setAttribute("aria-label", `Download ${entry.name}`);
+      const dlIcon = document.createElement("i");
+      dlIcon.className = "bi bi-download";
+      dlBtn.appendChild(dlIcon);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-sm btn-outline-danger";
+      delBtn.setAttribute("aria-label", `Delete ${entry.name}`);
+      const delIcon = document.createElement("i");
+      delIcon.className = "bi bi-trash";
+      delBtn.appendChild(delIcon);
+      delBtn.addEventListener("click", async () => {
+        if (!window.confirm(`Delete ${entry.name}?`)) return;
+        try {
+          await apiFetch("/api/files/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: entry.path }),
+          });
+          loadDir(state.currentDir);
+        } catch (err) {
+          showAlert(err.message);
+        }
+      });
+
+      actions.append(dlBtn, delBtn);
+      row.append(left, actions);
+      list.appendChild(row);
+    });
+  } catch (err) {
+    showAlert(err.message);
+  }
+}
+
+function formatBytes(bytes) {
+  if (!bytes) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let idx = 0;
+  let val = bytes;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx += 1;
+  }
+  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+async function computeSha256(file) {
+  if (!window.crypto || !window.crypto.subtle) return null;
+  const buf = await file.arrayBuffer();
+  const hashBuf = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(hashBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function uploadFileChunked(file) {
+  if (!state.currentDir) {
+    showAlert("Open a destination folder first before uploading.", "warning");
+    return;
+  }
+  const wrap = el("upload-progress-wrap");
+  const bar = el("upload-progress-bar");
+  const label = el("upload-progress-label");
+  wrap.classList.remove("d-none");
+
+  const chunkSize = 1024 * 1024; // 1 MB chunks
+  const uploadId = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+  const sha256 = await computeSha256(file);
+
+  for (let i = 0; i < totalChunks; i += 1) {
+    const slice = file.slice(i * chunkSize, (i + 1) * chunkSize);
+    const fd = new FormData();
+    fd.append("upload_id", uploadId);
+    fd.append("chunk_index", String(i));
+    fd.append("chunk", slice, file.name);
+    await apiFetch("/api/files/upload/chunk", { method: "POST", body: fd });
+    const pct = Math.round(((i + 1) / totalChunks) * 100);
+    bar.style.width = `${pct}%`;
+    label.textContent = `Uploading ${file.name}: ${pct}%`;
+  }
+
+  await apiFetch("/api/files/upload/complete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      upload_id: uploadId,
+      dest_dir: state.currentDir,
+      filename: file.name,
+      expected_sha256: sha256,
+    }),
+  });
+  wrap.classList.add("d-none");
+  loadDir(state.currentDir);
+}
+
+function setupFiles() {
+  el("files-roots-btn").addEventListener("click", loadRoots);
+  el("files-up-btn").addEventListener("click", () => {
+    if (state.parentDir) loadDir(state.parentDir);
+    else loadRoots();
+  });
+  el("files-refresh-btn").addEventListener("click", () => {
+    if (state.currentDir) loadDir(state.currentDir);
+    else loadRoots();
+  });
+  el("files-mkdir-btn").addEventListener("click", async () => {
+    if (!state.currentDir) {
+      showAlert("Open a folder first.", "warning");
+      return;
+    }
+    const name = window.prompt("New folder name:");
+    if (!name) return;
+    try {
+      await apiFetch("/api/files/mkdir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parent_path: state.currentDir, folder_name: name }),
+      });
+      loadDir(state.currentDir);
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+  el("file-upload-input").addEventListener("change", async (e) => {
+    for (const file of e.target.files) {
+      try {
+        await uploadFileChunked(file);
+      } catch (err) {
+        showAlert(err.message);
+        break;
+      }
+    }
+    e.target.value = "";
+  });
+}
+
+// --- Terminal ---
+function setupTerminal() {
+  const out = el("terminal-output");
+
+  el("term-connect-btn").addEventListener("click", () => {
+    if (state.termWs && state.termWs.readyState <= 1) return;
+    const ws = new WebSocket(wsUrl("/ws/terminal"));
+    state.termWs = ws;
+
+    ws.addEventListener("open", () => {
+      ws.send(JSON.stringify({ type: "auth", token: state.token }));
+    });
+    ws.addEventListener("message", (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "output") {
+          out.textContent += msg.data;
+          out.scrollTop = out.scrollHeight;
+        } else if (msg.type === "error") {
+          showAlert(msg.detail || "Terminal requires Sudo Mode.", "warning");
+        }
+      } catch (_) {}
+    });
+    ws.addEventListener("close", (ev) => {
+      if (ev.code === 4403) {
+        showAlert("Unlock Sudo Mode in the Security tab before opening Terminal.", "warning");
+      }
+    });
+  });
+
+  el("term-clear-btn").addEventListener("click", () => {
+    out.textContent = "";
+  });
+
+  el("terminal-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const cmd = el("terminal-input").value;
+    if (state.termWs && state.termWs.readyState === WebSocket.OPEN) {
+      state.termWs.send(JSON.stringify({ type: "input", data: `${cmd}\r\n` }));
+      el("terminal-input").value = "";
+    } else {
+      showAlert("Connect shell first.", "warning");
+    }
+  });
+
+  el("term-ctrlc-btn").addEventListener("click", () => {
+    if (state.termWs && state.termWs.readyState === WebSocket.OPEN) {
+      state.termWs.send(JSON.stringify({ type: "input", data: "\x03" }));
+    }
+  });
+}
+
+// --- System & Security ---
+async function loadStats() {
+  try {
+    const s = await apiFetch("/api/system/stats");
+    const grid = el("stats-grid");
+    grid.replaceChildren();
+    const items = [
+      ["CPU", `${s.cpu_percent}% (${s.cpu_cores} cores)`],
+      ["RAM", `${s.memory_used_gb} / ${s.memory_total_gb} GB (${s.memory_percent}%)`],
+      ["Battery", s.battery ? `${s.battery.percent}% (${s.battery.plugged ? "AC" : "Bat"})` : "Desktop / N/A"],
+    ];
+    s.disks.forEach((d) => items.push([`Disk ${d.mount}`, `${d.used_gb} / ${d.total_gb} GB (${d.percent}%)`]));
+
+    items.forEach(([title, value]) => {
+      const col = document.createElement("div");
+      col.className = "col-6";
+      const box = document.createElement("div");
+      box.className = "p-2 rounded bg-dark border border-secondary-subtle";
+      const t = document.createElement("div");
+      t.className = "small text-secondary";
+      t.textContent = title;
+      const v = document.createElement("div");
+      v.className = "fw-semibold small pd-mono";
+      v.textContent = value;
+      box.append(t, v);
+      col.appendChild(box);
+      grid.appendChild(col);
+    });
+
+    if (s.volume && s.volume.level !== null) {
+      el("volume-slider").value = s.volume.level;
+      el("volume-label").textContent = s.volume.muted ? "Muted" : `${s.volume.level}%`;
+    }
+  } catch (err) {
+    showAlert(err.message);
+  }
+}
+
+async function loadProcesses() {
+  try {
+    const data = await apiFetch("/api/system/processes");
+    const list = el("processes-list");
+    list.replaceChildren();
+    data.processes.slice(0, 20).forEach((p) => {
+      const row = document.createElement("div");
+      row.className = "d-flex align-items-center justify-content-between py-1 border-bottom border-secondary-subtle";
+      const info = document.createElement("span");
+      info.className = "small pd-mono text-truncate";
+      info.textContent = `${p.name} (PID ${p.pid}) - ${p.mem_mb} MB`;
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-sm btn-outline-danger";
+      btn.setAttribute("aria-label", `Terminate ${p.name}`);
+      const icon = document.createElement("i");
+      icon.className = "bi bi-x-lg";
+      btn.appendChild(icon);
+      btn.addEventListener("click", async () => {
+        if (!window.confirm(`Terminate ${p.name} (PID ${p.pid})?`)) return;
+        try {
+          await apiFetch(`/api/system/processes/${p.pid}/kill`, { method: "POST" });
+          loadProcesses();
+        } catch (err) {
+          showAlert(err.message);
+        }
+      });
+      row.append(info, btn);
+      list.appendChild(row);
+    });
+  } catch (_) {}
+}
+
+function setupSystem() {
+  el("sys-refresh-btn").addEventListener("click", loadStats);
+  el("proc-refresh-btn").addEventListener("click", loadProcesses);
+
+  el("volume-slider").addEventListener("change", async (e) => {
+    try {
+      const res = await apiFetch("/api/system/volume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ level: Number(e.target.value) }),
+      });
+      el("volume-label").textContent = `${res.level}%`;
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  el("mute-btn").addEventListener("click", async () => {
+    try {
+      const cur = await apiFetch("/api/system/stats");
+      const muted = !(cur.volume && cur.volume.muted);
+      const res = await apiFetch("/api/system/volume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ muted }),
+      });
+      el("volume-label").textContent = res.muted ? "Muted" : `${res.level}%`;
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.querySelectorAll(".media-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/system/media", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: btn.dataset.action }),
+        });
+      } catch (err) {
+        showAlert(err.message);
+      }
+    });
+  });
+
+  el("clip-pull-btn").addEventListener("click", async () => {
+    try {
+      const data = await apiFetch("/api/system/clipboard");
+      el("clipboard-text").value = data.text;
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  el("clip-push-btn").addEventListener("click", async () => {
+    try {
+      await apiFetch("/api/system/clipboard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: el("clipboard-text").value }),
+      });
+      showAlert("Clipboard sent to PC.", "success");
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.querySelectorAll(".power-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.dataset.action;
+      if (!window.confirm(`Confirm PC power action: ${action}?`)) return;
+      try {
+        const res = await apiFetch("/api/system/power", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        showAlert(res.message, "success");
+      } catch (err) {
+        showAlert(err.message);
+      }
+    });
+  });
+
+  el("launch-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch("/api/system/launch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: el("launch-cmd").value }),
+      });
+      el("launch-cmd").value = "";
+      showAlert("Launch command sent.", "success");
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+}
+
+async function loadSecurityView() {
+  try {
+    await refreshAuthStatus();
+    const devData = await apiFetch("/api/auth/devices");
+    const list = el("devices-list");
+    list.replaceChildren();
+    devData.devices.forEach((d) => {
+      const row = document.createElement("div");
+      row.className = "d-flex align-items-center justify-content-between p-2 rounded bg-dark border border-secondary-subtle";
+      const meta = document.createElement("div");
+      meta.className = "small";
+      const title = document.createElement("div");
+      title.className = "fw-semibold";
+      title.textContent = `${d.name}${d.device_id === devData.current_device_id ? " (This Device)" : ""}`;
+      const sub = document.createElement("div");
+      sub.className = "text-secondary pd-mono";
+      sub.textContent = d.revoked ? "REVOKED" : d.device_id;
+      meta.append(title, sub);
+
+      row.appendChild(meta);
+      if (!d.revoked) {
+        const revBtn = document.createElement("button");
+        revBtn.type = "button";
+        revBtn.className = "btn btn-sm btn-outline-danger";
+        revBtn.textContent = "Revoke";
+        revBtn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/api/auth/devices/${encodeURIComponent(d.device_id)}/revoke`, { method: "POST" });
+            loadSecurityView();
+          } catch (err) {
+            showAlert(err.message);
+          }
+        });
+        row.appendChild(revBtn);
+      }
+      list.appendChild(row);
+    });
+
+    const auditData = await apiFetch("/api/audit");
+    const auditBox = el("audit-list");
+    auditBox.replaceChildren();
+    auditData.events.slice(0, 20).forEach((ev) => {
+      const line = document.createElement("div");
+      line.className = "border-bottom border-secondary-subtle py-1";
+      line.textContent = `[${ev.ts}] ${ev.event} (${ev.device_id.slice(0, 8)})`;
+      auditBox.appendChild(line);
+    });
+  } catch (err) {
+    showAlert(err.message);
+  }
+}
+
+function setupSecurity() {
+  el("sec-refresh-btn").addEventListener("click", loadSecurityView);
+  el("sudo-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch("/api/auth/sudo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passphrase: el("sudo-passphrase").value }),
+      });
+      el("sudo-passphrase").value = "";
+      showAlert(`Sudo Mode unlocked for ${Math.round(res.ttl_sec / 60)} minutes.`, "success");
+      refreshAuthStatus();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  setupInstall();
+  setupAuth();
+  setupNav();
+  setupControls();
+  setupFiles();
+  setupTerminal();
+  setupSystem();
+  setupSecurity();
+
+  if (state.token) {
+    enterApp();
+  }
+});

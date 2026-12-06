@@ -1,0 +1,9 @@
+[project]
+name = "pocketdesk"
+version = "0.1.0"
+description = "VPN-proof Windows PC Remote Control & File Transfer PWA with defense-in-depth security"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
