@@ -14,16 +14,21 @@ TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNO
 
 
 def find_cloudflared() -> str | None:
-    """Locate cloudflared binary on PATH or standard Windows install locations."""
+    """Locate cloudflared binary on PATH, PocketDesk AppData bin, or standard Windows install locations."""
     found = shutil.which("cloudflared")
     if found:
         return found
     if os.name == "nt":
+        local_app = Path(os.environ.get("LOCALAPPDATA", ""))
         candidates = [
+            local_app / "PocketDesk" / "bin" / "cloudflared.exe",
             Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "cloudflared" / "cloudflared.exe",
             Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "cloudflared" / "cloudflared.exe",
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "cloudflared.exe",
+            local_app / "Microsoft" / "WinGet" / "Links" / "cloudflared.exe",
         ]
+        winget_pkgs = local_app / "Microsoft" / "WinGet" / "Packages"
+        if winget_pkgs.exists():
+            candidates.extend(winget_pkgs.glob("Cloudflare.cloudared*/*cloudflared*.exe"))
         for cand in candidates:
             if cand.exists():
                 return str(cand)

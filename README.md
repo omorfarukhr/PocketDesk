@@ -27,11 +27,8 @@ VPN-proof Windows PC remote control and file transfer Progressive Web App (PWA) 
 
 ## Quick Start (Windows)
 
-1. Install Python 3.11+ and Cloudflare Tunnel:
-   ```powershell
-   winget install --id Cloudflare.cloudflared
-   ```
-2. Run the launcher script:
+1. Ensure Python 3.11+ is installed.
+2. Run the launcher script (it automatically installs Python dependencies and downloads the official `cloudflared` binary into `%LOCALAPPDATA%\PocketDesk\bin` if missing):
    ```powershell
    .\scripts\start_pocketdesk.ps1
    ```
