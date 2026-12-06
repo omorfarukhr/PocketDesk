@@ -57,6 +57,8 @@ android/*.iml
 *.aab
 *.jks
 *.keystore
+*.exe
+*.spec
 
 # OS & IDE
 .DS_Store

@@ -34,6 +34,16 @@ VPN-proof Windows PC remote control and file transfer Progressive Web App (PWA) 
    ```
 3. Scan the printed QR code (or open the tunnel URL) on your phone, enter the 6-digit pairing code and a Master Passphrase, and optionally install the PWA to your home screen.
 
+## Standalone Windows EXE
+
+Build a single-file Windows executable that automatically starts the server, downloads `cloudflared` if missing, shows the System Tray icon, and prints the QR code and pairing code on double-click:
+
+```powershell
+.\scripts\build_exe.ps1
+```
+
+The executable is output to `dist\PocketDesk-v<version>.exe` (gitignored).
+
 ## Android APK (`android/`)
 
 You can also build the native Kotlin Android app (`PocketDesk.apk`) which wraps the HTTPS session with file upload/download support, saved hosts, and strict same-origin locking:

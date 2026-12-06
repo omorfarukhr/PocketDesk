@@ -56,7 +56,13 @@ def make_icon(size: int, out_path: Path) -> None:
 def main() -> int:
     make_icon(192, ICONS_DIR / "icon-192.png")
     make_icon(512, ICONS_DIR / "icon-512.png")
-    print("Generated icon-192.png and icon-512.png")
+    ico_src = Image.open(ICONS_DIR / "icon-512.png")
+    ico_src.save(
+        ICONS_DIR / "pocketdesk.ico",
+        format="ICO",
+        sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)],
+    )
+    print("Generated icon-192.png, icon-512.png, and pocketdesk.ico")
     return 0
 
 

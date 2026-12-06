@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,15 @@ from agent.system import SystemController
 from agent.terminal import TerminalSession
 
 SESSION_COOKIE_NAME = "pocketdesk_session"
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+def _resolve_web_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(getattr(sys, "_MEIPASS")) / "web"
+    return Path(__file__).resolve().parent.parent / "web"
+
+
+WEB_DIR = _resolve_web_dir()
 
 
 class PairRequest(BaseModel):

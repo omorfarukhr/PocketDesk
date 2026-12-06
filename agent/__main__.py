@@ -1,11 +1,9 @@
-"""CLI entry point for launching PocketDesk Host Agent, Tunnel, Pairing Code, and Tray UI."""
+"""CLI and standalone EXE entry point for PocketDesk Host Agent, Tunnel, QR, and Tray UI."""
 
 from __future__ import annotations
 
-import os
+import multiprocessing
 import sys
-import threading
-import time
 
 import qrcode
 import uvicorn
@@ -13,7 +11,7 @@ import uvicorn
 from agent.app import create_app
 from agent.config import load_settings
 from agent.tray import TrayController
-from agent.tunnel import TunnelManager
+from agent.tunnel import TunnelManager, ensure_cloudflared
 
 
 def _print_qr(url: str) -> None:
@@ -24,6 +22,7 @@ def _print_qr(url: str) -> None:
 
 
 def main() -> int:
+    multiprocessing.freeze_support()
     settings = load_settings()
     tray_ref: list[TrayController | None] = [None]
 
@@ -52,19 +51,18 @@ def main() -> int:
         _print_qr(pair_qr_url)
         print(f"\nPairing Code: {challenge.code}\n")
 
+    cloudflared_exe = ensure_cloudflared(settings.data_dir)
     tunnel = TunnelManager(
         local_port=settings.port,
         mode=settings.tunnel_mode,
         token=settings.tunnel_token,
         on_url=on_tunnel_url,
+        exe_path=cloudflared_exe,
     )
     if tunnel.start():
         print("Starting outbound Cloudflare Tunnel (cloudflared)...")
     else:
-        print("[Notice] cloudflared not found on PATH.")
-        print("         Install cloudflared for VPN-proof remote access:")
-        print("         winget install --id Cloudflare.cloudflared")
-        print(f"         Running locally at {local_url} for now.")
+        print("[Notice] cloudflared unavailable. Running locally at", local_url)
 
     config = uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning")
     server = uvicorn.Server(config)
@@ -93,6 +91,11 @@ def main() -> int:
 
     try:
         server.run()
+    except Exception as exc:
+        print(f"\n[Error] Server stopped unexpectedly: {exc}")
+        if getattr(sys, "frozen", False):
+            input("Press Enter to exit...")
+        return 1
     finally:
         tunnel.stop()
         if tray_ref[0]:

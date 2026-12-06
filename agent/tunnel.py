@@ -7,10 +7,12 @@ import re
 import shutil
 import subprocess
 import threading
+import urllib.request
 from pathlib import Path
 from typing import Callable
 
 TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNORECASE)
+CLOUDFLARED_WIN_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
 
 
 def find_cloudflared() -> str | None:
@@ -35,6 +37,28 @@ def find_cloudflared() -> str | None:
     return None
 
 
+def ensure_cloudflared(data_dir: Path) -> str | None:
+    """Ensure cloudflared exists, downloading the official Windows binary into AppData if needed."""
+    found = find_cloudflared()
+    if found:
+        return found
+    if os.name != "nt":
+        return None
+    bin_dir = data_dir / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    exe_path = bin_dir / "cloudflared.exe"
+    tmp_path = bin_dir / "cloudflared.exe.tmp"
+    try:
+        print("Downloading official cloudflared binary (first run only)...")
+        urllib.request.urlretrieve(CLOUDFLARED_WIN_URL, tmp_path)
+        tmp_path.replace(exe_path)
+        return str(exe_path)
+    except Exception as exc:
+        tmp_path.unlink(missing_ok=True)
+        print(f"[Notice] Could not download cloudflared automatically: {exc}")
+        return None
+
+
 class TunnelManager:
     """Starts and supervises an outbound-only cloudflared tunnel to localhost."""
 
@@ -44,18 +68,20 @@ class TunnelManager:
         mode: str = "quick",
         token: str | None = None,
         on_url: Callable[[str], None] | None = None,
+        exe_path: str | None = None,
     ) -> None:
         self.local_port = local_port
         self.mode = mode
         self.token = token
         self.on_url = on_url
+        self.exe_path = exe_path
         self.public_url: str | None = None
         self._proc: subprocess.Popen[str] | None = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
 
     def start(self) -> bool:
-        exe = find_cloudflared()
+        exe = self.exe_path or find_cloudflared()
         if not exe:
             return False
 
