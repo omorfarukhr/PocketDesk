@@ -142,11 +142,55 @@ p, li {
   position: absolute;
   top: max(0.5rem, env(safe-area-inset-top, 0px));
   right: max(0.5rem, env(safe-area-inset-right, 0px));
-  z-index: 10;
+  z-index: 20;
   background: rgba(15, 23, 42, 0.85);
   backdrop-filter: blur(8px);
   border: 1px solid var(--pd-border);
   border-radius: 999px;
+}
+
+.pd-fs-dock {
+  position: fixed;
+  left: 0.75rem;
+  bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  width: min(320px, calc(100vw - 1.5rem));
+  z-index: 30;
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 0.9rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.pd-fs-dock-header {
+  border-bottom: 1px solid var(--pd-border);
+}
+
+.pd-drag-handle {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.pd-drag-handle.dragging {
+  cursor: grabbing;
+}
+
+.pd-fs-touchpad {
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.95), rgba(23, 37, 84, 0.85));
+  border: 1px dashed rgba(56, 189, 248, 0.45);
+  border-radius: 0.65rem;
+  min-height: 92px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0.5rem;
 }
 
 .pd-touchpad {
