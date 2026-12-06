@@ -111,6 +111,17 @@ def collect_files(staged_only: bool = False) -> list[Path]:
         if res.returncode == 0:
             return [REPO_ROOT / line.strip() for line in res.stdout.splitlines() if line.strip()]
 
+    if (REPO_ROOT / ".git").exists():
+        res = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0:
+            return [REPO_ROOT / line.strip() for line in res.stdout.splitlines() if line.strip()]
+
     files: list[Path] = []
     for root, dirs, filenames in os.walk(REPO_ROOT):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
