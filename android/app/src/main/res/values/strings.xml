@@ -5,6 +5,9 @@
     <string name="url_hint">Tunnel URL (https://...trycloudflare.com)</string>
     <string name="label_hint">Host Label (optional)</string>
     <string name="connect_btn">Connect to PC</string>
+    <string name="scan_qr_btn">Scan QR Code</string>
+    <string name="qr_prompt">Point camera at the PocketDesk QR code on your PC</string>
+    <string name="camera_denied">Camera permission is required to scan the QR code.</string>
     <string name="saved_hosts_title">Saved Hosts</string>
     <string name="empty_hosts">No saved hosts yet. Start PocketDesk on your PC and enter the HTTPS tunnel URL above.</string>
     <string name="invalid_url">Please enter a valid HTTPS tunnel URL (e.g. https://example.trycloudflare.com).</string>

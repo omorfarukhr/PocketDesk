@@ -6,18 +6,36 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class SavedHost(val label: String, val url: String)
+data class ParsedQr(val baseUrl: String, val pairCode: String?)
 
 object HostStore {
     private const val PREFS = "pocketdesk_hosts"
     private const val KEY_LIST = "hosts_json"
+    private val PAIR_CODE_REGEX = Regex("pair=(\\d{6})")
 
     fun normalizeHttpsUrl(raw: String): String? {
         val trimmed = raw.trim().trimEnd('/')
         if (trimmed.isEmpty()) return null
         val uri = Uri.parse(trimmed)
         if (!uri.scheme.equals("https", ignoreCase = true)) return null
-        if (uri.host.isNullOrBlank()) return null
-        return uri.toString().trimEnd('/')
+        val host = uri.host
+        if (host.isNullOrBlank()) return null
+        val portSuffix = if (uri.port != -1) ":${uri.port}" else ""
+        return "https://$host$portSuffix"
+    }
+
+    fun parseQrPayload(raw: String): ParsedQr? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val uri = Uri.parse(trimmed)
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
+        val host = uri.host
+        if (host.isNullOrBlank()) return null
+        val portSuffix = if (uri.port != -1) ":${uri.port}" else ""
+        val baseUrl = "https://$host$portSuffix"
+        val fragment = uri.fragment.orEmpty()
+        val pairCode = PAIR_CODE_REGEX.find(fragment)?.groupValues?.getOrNull(1)
+        return ParsedQr(baseUrl = baseUrl, pairCode = pairCode)
     }
 
     fun loadHosts(context: Context): List<SavedHost> {

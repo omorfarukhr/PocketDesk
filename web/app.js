@@ -938,6 +938,13 @@ document.addEventListener("DOMContentLoaded", () => {
   setupSystem();
   setupSecurity();
 
+  const hashMatch = window.location.hash.match(/pair=(\d{6})/);
+  if (hashMatch) {
+    el("pair-code").value = hashMatch[1];
+    el("tab-pair-btn").click();
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
+
   if (state.token) {
     enterApp();
   }

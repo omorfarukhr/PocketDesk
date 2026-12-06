@@ -47,8 +47,9 @@ def main() -> int:
 
     def on_tunnel_url(public_url: str) -> None:
         security.register_tunnel_url(public_url)
-        print(f"\n[VPN-Proof Tunnel Ready] Open on your phone:\n  {public_url}\n")
-        _print_qr(public_url)
+        pair_qr_url = f"{public_url.rstrip('/')}/#pair={challenge.code}"
+        print(f"\n[VPN-Proof Tunnel Ready] Open on your phone or scan QR:\n  {public_url}\n")
+        _print_qr(pair_qr_url)
         print(f"\nPairing Code: {challenge.code}\n")
 
     tunnel = TunnelManager(
@@ -70,7 +71,10 @@ def main() -> int:
 
     def new_pairing() -> str:
         c = security.create_pairing_code(ttl_sec=180)
-        print(f"\n[New Pairing Code] {c.code} (valid 3 minutes)\n")
+        print(f"\n[New Pairing Code] {c.code} (valid 3 minutes)")
+        if tunnel.public_url:
+            _print_qr(f"{tunnel.public_url.rstrip('/')}/#pair={c.code}")
+        print()
         return c.code
 
     def shutdown_all() -> None:
