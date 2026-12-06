@@ -140,13 +140,26 @@ p, li {
 
 .pd-fs-hud {
   position: absolute;
-  top: max(0.5rem, env(safe-area-inset-top, 0px));
-  right: max(0.5rem, env(safe-area-inset-right, 0px));
+  top: max(0.45rem, env(safe-area-inset-top, 0px));
+  right: max(0.45rem, env(safe-area-inset-right, 0px));
   z-index: 20;
-  background: rgba(15, 23, 42, 0.85);
+  background: rgba(15, 23, 42, 0.88);
   backdrop-filter: blur(8px);
   border: 1px solid var(--pd-border);
   border-radius: 999px;
+  max-width: calc(100vw - 0.9rem);
+  overflow-x: auto;
+}
+
+.pd-hud-btn {
+  min-block-size: 34px;
+  min-inline-size: 34px;
+  padding: 0.22rem 0.48rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .pd-fs-dock {
@@ -154,19 +167,20 @@ p, li {
   left: 0.75rem;
   bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
   z-index: 30;
-  background: rgba(15, 23, 42, 0.88);
+  background: rgba(15, 23, 42, 0.9);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  border: 1px solid rgba(56, 189, 248, 0.45);
   border-radius: 0.9rem;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   max-width: calc(100vw - 1rem);
   max-height: calc(100dvh - 1rem);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .pd-fs-dock.pd-dock-sm {
-  width: 210px;
+  width: min(290px, calc(100vw - 1rem));
 }
 
 .pd-fs-dock.pd-dock-sm .pd-fs-dock-body {
@@ -174,7 +188,7 @@ p, li {
 }
 
 .pd-fs-dock.pd-dock-md {
-  width: 280px;
+  width: min(350px, calc(100vw - 1rem));
 }
 
 .pd-fs-dock.pd-dock-md .pd-fs-dock-body {
@@ -182,20 +196,32 @@ p, li {
 }
 
 .pd-fs-dock.pd-dock-lg {
-  width: 360px;
+  width: min(430px, calc(100vw - 1rem));
 }
 
 .pd-fs-dock.pd-dock-lg .pd-fs-dock-body {
   height: 230px;
 }
 
+.pd-dock-btn {
+  min-block-size: 32px;
+  min-inline-size: 28px;
+  padding: 0.18rem 0.44rem;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .pd-fs-dock-body {
   position: relative;
-  min-height: 120px;
+  min-height: 115px;
 }
 
 .pd-fs-dock-header {
   border-bottom: 1px solid var(--pd-border);
+  overflow: hidden;
 }
 
 .pd-drag-handle {

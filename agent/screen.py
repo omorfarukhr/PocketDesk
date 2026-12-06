@@ -215,7 +215,8 @@ class ScreenController:
                 ratio = max_width / float(src_w)
                 out_w = max_width
                 out_h = max(1, int(src_h * ratio))
-                img = img.resize((out_w, out_h), Image.Resampling.BILINEAR)
+                resampling = Image.Resampling.BICUBIC if quality >= 75 else Image.Resampling.BILINEAR
+                img = img.resize((out_w, out_h), resampling)
 
             cursor = self._get_cursor_pos()
             if cursor is not None:
@@ -227,7 +228,9 @@ class ScreenController:
                     self.draw_cursor_overlay(img, draw_x, draw_y)
 
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=max(20, min(95, quality)), optimize=False)
+            q = max(20, min(95, quality))
+            subsampling = 0 if q >= 78 else 2
+            img.save(buf, format="JPEG", quality=q, subsampling=subsampling, optimize=False)
             return buf.getvalue(), src_w, src_h
 
     def _send_inputs(self, *inputs: Any) -> None:

@@ -1,8 +1,16 @@
 "use strict";
 
+const QUALITY_PRESETS = {
+  low: { label: "LOW", max_width: 960, quality: 50 },
+  hd: { label: "HD", max_width: 1280, quality: 70 },
+  fhd: { label: "FHD", max_width: 1920, quality: 84 },
+  native: { label: "MAX", max_width: 0, quality: 92 },
+};
+
 const state = {
   token: sessionStorage.getItem("pd_token") || "",
   deviceId: localStorage.getItem("pd_device_id") || "",
+  cursorSpeed: Number(localStorage.getItem("pd_cursor_speed")) || 2.5,
   controlWs: null,
   termWs: null,
   streaming: false,
@@ -296,14 +304,28 @@ async function loadMonitors() {
   } catch (_) {}
 }
 
+function getStreamSettings() {
+  const key = el("quality-select").value || "fhd";
+  const preset = QUALITY_PRESETS[key] || QUALITY_PRESETS.fhd;
+  return {
+    key,
+    label: preset.label,
+    monitor: Number(el("monitor-select").value || 1),
+    fps: Number(el("fps-select").value || 10),
+    quality: preset.quality,
+    max_width: preset.max_width,
+  };
+}
+
 function startScreenStream() {
   state.streaming = true;
+  const cfg = getStreamSettings();
   sendControl({
     type: "screen_start",
-    monitor: Number(el("monitor-select").value || 1),
-    quality: Number(el("quality-select").value || 65),
-    fps: Number(el("fps-select").value || 8),
-    max_width: 1280,
+    monitor: cfg.monitor,
+    quality: cfg.quality,
+    fps: cfg.fps,
+    max_width: cfg.max_width,
   });
   const btn = el("stream-toggle-btn");
   btn.className = "btn btn-sm btn-outline-danger";
@@ -332,18 +354,22 @@ function setupControls() {
     else startScreenStream();
   });
 
+  function pushStreamConfig() {
+    const cfg = getStreamSettings();
+    el("fs-quality-btn").textContent = cfg.label;
+    if (state.streaming) {
+      sendControl({
+        type: "screen_config",
+        monitor: cfg.monitor,
+        quality: cfg.quality,
+        fps: cfg.fps,
+        max_width: cfg.max_width,
+      });
+    }
+  }
+
   ["monitor-select", "quality-select", "fps-select"].forEach((id) => {
-    el(id).addEventListener("change", () => {
-      if (state.streaming) {
-        sendControl({
-          type: "screen_config",
-          monitor: Number(el("monitor-select").value || 1),
-          quality: Number(el("quality-select").value || 65),
-          fps: Number(el("fps-select").value || 8),
-          max_width: 1280,
-        });
-      }
-    });
+    el(id).addEventListener("change", pushStreamConfig);
   });
 
   // Screen zoom, pan, tap, and fullscreen controls
@@ -368,8 +394,37 @@ function setupControls() {
   const fsDockResize = el("fs-dock-resize-handle");
   const fsKeysDrawer = el("fs-keys-drawer");
   const fsDragLockBtn = el("fs-drag-lock-btn");
+  const speedSlider = el("cursor-speed-slider");
+  const speedLabel = el("cursor-speed-label");
+  const fsSpeedBtn = el("fs-speed-cycle-btn");
   let manualDragLocked = false;
   let landscapeLocked = true;
+
+  function setCursorSpeed(nextSpeed) {
+    const val = Math.max(1, Math.min(5, Number(nextSpeed) || 2.5));
+    state.cursorSpeed = val;
+    localStorage.setItem("pd_cursor_speed", String(val));
+    speedSlider.value = String(val);
+    const txt = `${val.toFixed(1)}x`;
+    speedLabel.textContent = txt;
+    fsSpeedBtn.textContent = txt;
+  }
+
+  setCursorSpeed(state.cursorSpeed);
+  speedSlider.addEventListener("input", (e) => setCursorSpeed(e.target.value));
+  fsSpeedBtn.addEventListener("click", () => {
+    const steps = [1.5, 2.5, 3.5, 5.0];
+    const next = steps.find((s) => s > state.cursorSpeed + 0.1) ?? steps[0];
+    setCursorSpeed(next);
+  });
+
+  el("fs-quality-btn").addEventListener("click", () => {
+    const order = ["low", "hd", "fhd", "native"];
+    const cur = el("quality-select").value || "fhd";
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    el("quality-select").value = next;
+    pushStreamConfig();
+  });
 
   function moveFloatingDock(left, top) {
     const maxLeft = Math.max(0, window.innerWidth - fsDock.offsetWidth);
@@ -428,7 +483,8 @@ function setupControls() {
       if (manualDragLocked) {
         manualDragLocked = false;
         sendControl({ type: "mouse_btn", button: "left", down: false });
-        fsDragLockBtn.className = "btn btn-sm btn-outline-secondary";
+        fsDragLockBtn.className = "btn btn-sm btn-outline-secondary pd-dock-btn flex-shrink-0";
+        el("fs-touchpad").classList.remove("pd-drag-active");
       }
       tryOrientationUnlock();
     } else {
@@ -527,10 +583,13 @@ function setupControls() {
 
   fsDockResize.addEventListener("pointermove", (event) => {
     if (!fsDockResize.hasPointerCapture(event.pointerId)) return;
-    const nextW = Math.max(190, Math.min(window.innerWidth - 24, resizeStartW + (event.clientX - resizeStartX)));
+    const nextW = Math.max(280, Math.min(window.innerWidth - 16, resizeStartW + (event.clientX - resizeStartX)));
     const nextH = Math.max(120, Math.min(window.innerHeight - 80, resizeStartH + (event.clientY - resizeStartY)));
     fsDock.classList.remove("pd-dock-sm", "pd-dock-md", "pd-dock-lg");
-    document.querySelectorAll(".dock-size-btn").forEach((b) => b.classList.remove("active", "btn-info"));
+    document.querySelectorAll(".dock-size-btn").forEach((b) => {
+      b.classList.remove("active", "btn-info");
+      b.classList.add("btn-outline-secondary");
+    });
     fsDock.style.width = `${nextW}px`;
     fsDockBody.style.height = `${nextH}px`;
     clampFloatingDock();
@@ -552,13 +611,17 @@ function setupControls() {
 
   el("fs-dock-toggle-btn").addEventListener("click", () => {
     const hidden = fsDock.classList.toggle("d-none");
-    el("fs-dock-toggle-btn").className = hidden ? "btn btn-sm btn-outline-info" : "btn btn-sm btn-info";
+    el("fs-dock-toggle-btn").className = hidden
+      ? "btn btn-sm btn-outline-info pd-hud-btn"
+      : "btn btn-sm btn-info pd-hud-btn";
     if (!hidden) clampFloatingDock();
   });
 
   el("fs-keys-toggle-btn").addEventListener("click", () => {
     const hidden = fsKeysDrawer.classList.toggle("d-none");
-    el("fs-keys-toggle-btn").className = hidden ? "btn btn-sm btn-outline-info" : "btn btn-sm btn-info";
+    el("fs-keys-toggle-btn").className = hidden
+      ? "btn btn-sm btn-outline-info pd-hud-btn"
+      : "btn btn-sm btn-info pd-hud-btn";
   });
 
   el("fs-rotate-btn").addEventListener("click", async () => {
@@ -570,7 +633,9 @@ function setupControls() {
   fsDragLockBtn.addEventListener("click", () => {
     manualDragLocked = !manualDragLocked;
     sendControl({ type: "mouse_btn", button: "left", down: manualDragLocked });
-    fsDragLockBtn.className = manualDragLocked ? "btn btn-sm btn-warning" : "btn btn-sm btn-outline-secondary";
+    fsDragLockBtn.className = manualDragLocked
+      ? "btn btn-sm btn-warning pd-dock-btn flex-shrink-0"
+      : "btn btn-sm btn-outline-secondary pd-dock-btn flex-shrink-0";
     el("fs-touchpad").classList.toggle("pd-drag-active", manualDragLocked);
   });
 
@@ -627,7 +692,9 @@ function setupControls() {
     el("tap-mode-text").textContent = isRight ? "Tap: Right" : "Tap: Left";
     el("tap-mode-btn").className = isRight ? "btn btn-sm btn-warning" : "btn btn-sm btn-outline-secondary";
     el("fs-tap-mode-btn").textContent = isRight ? "R" : "L";
-    el("fs-tap-mode-btn").className = isRight ? "btn btn-sm btn-warning" : "btn btn-sm btn-outline-secondary";
+    el("fs-tap-mode-btn").className = isRight
+      ? "btn btn-sm btn-warning pd-hud-btn"
+      : "btn btn-sm btn-outline-secondary pd-hud-btn";
   }
 
   function getRenderedImageRect() {
@@ -816,7 +883,7 @@ function setupControls() {
           moved = true;
           clearHoldTimer();
         }
-        const gain = 1.15 + Math.min(2.3, dist * 0.085);
+        const gain = state.cursorSpeed * (1 + Math.min(1.6, dist * 0.06));
         remX += rawDx * gain;
         remY += rawDy * gain;
         const dx = Math.trunc(remX);

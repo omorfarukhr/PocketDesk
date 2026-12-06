@@ -500,9 +500,9 @@ def create_app(
 
         streaming = False
         monitor_idx = 1
-        fps = 8
-        quality = 60
-        max_width = 1280
+        fps = 10
+        quality = 84
+        max_width = 1920
         stop_flag = False
 
         async def stream_loop() -> None:
@@ -541,9 +541,9 @@ def create_app(
                     continue
                 if mtype == "screen_start":
                     monitor_idx = int(msg.get("monitor", 1))
-                    fps = int(msg.get("fps", 8))
-                    quality = int(msg.get("quality", 60))
-                    max_width = int(msg.get("max_width", 1280))
+                    fps = int(msg.get("fps", 10))
+                    quality = int(msg.get("quality", 84))
+                    max_width = int(msg.get("max_width", 1920))
                     streaming = True
                 elif mtype == "screen_stop":
                     streaming = False

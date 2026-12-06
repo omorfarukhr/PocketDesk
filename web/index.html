@@ -108,14 +108,16 @@
             </div>
             <div class="d-flex align-items-center gap-2">
               <select id="quality-select" class="form-select form-select-sm w-auto" aria-label="Stream quality">
-                <option value="45">Low BW (VPN)</option>
-                <option value="65" selected>Balanced</option>
-                <option value="85">High Sharpness</option>
+                <option value="low">720p VPN (Low BW)</option>
+                <option value="hd">HD 720p (Balanced)</option>
+                <option value="fhd" selected>Full HD 1080p</option>
+                <option value="native">Ultra Native</option>
               </select>
               <select id="fps-select" class="form-select form-select-sm w-auto" aria-label="Frames per second">
-                <option value="4">4 FPS</option>
-                <option value="8" selected>8 FPS</option>
+                <option value="5">5 FPS</option>
+                <option value="10" selected>10 FPS</option>
                 <option value="15">15 FPS</option>
+                <option value="20">20 FPS</option>
               </select>
             </div>
           </div>
@@ -143,24 +145,25 @@
 
           <div id="screen-stage" class="pd-screen-stage">
             <div id="fs-hud" class="pd-fs-hud d-none align-items-center gap-1 p-1">
-              <button id="fs-zoom-out-btn" type="button" class="btn btn-sm btn-outline-light" aria-label="Zoom out">
+              <button id="fs-zoom-out-btn" type="button" class="btn btn-sm btn-outline-light pd-hud-btn" aria-label="Zoom out">
                 <i class="bi bi-zoom-out" aria-hidden="true"></i>
               </button>
-              <button id="fs-zoom-reset-btn" type="button" class="btn btn-sm btn-outline-light pd-mono" aria-label="Reset zoom">1.0x</button>
-              <button id="fs-zoom-in-btn" type="button" class="btn btn-sm btn-outline-light" aria-label="Zoom in">
+              <button id="fs-zoom-reset-btn" type="button" class="btn btn-sm btn-outline-light pd-mono pd-hud-btn" aria-label="Reset zoom">1.0x</button>
+              <button id="fs-zoom-in-btn" type="button" class="btn btn-sm btn-outline-light pd-hud-btn" aria-label="Zoom in">
                 <i class="bi bi-zoom-in" aria-hidden="true"></i>
               </button>
-              <button id="fs-tap-mode-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Toggle tap click button">L</button>
-              <button id="fs-dock-toggle-btn" type="button" class="btn btn-sm btn-info" aria-label="Toggle laptop touchpad">
+              <button id="fs-quality-btn" type="button" class="btn btn-sm btn-outline-info pd-mono pd-hud-btn" aria-label="Cycle screen quality">FHD</button>
+              <button id="fs-tap-mode-btn" type="button" class="btn btn-sm btn-outline-secondary pd-hud-btn" aria-label="Toggle tap click button">L</button>
+              <button id="fs-dock-toggle-btn" type="button" class="btn btn-sm btn-info pd-hud-btn" aria-label="Toggle laptop touchpad">
                 <i class="bi bi-mouse" aria-hidden="true"></i>
               </button>
-              <button id="fs-keys-toggle-btn" type="button" class="btn btn-sm btn-outline-info" aria-label="Toggle keyboard and shortcuts">
+              <button id="fs-keys-toggle-btn" type="button" class="btn btn-sm btn-outline-info pd-hud-btn" aria-label="Toggle keyboard and shortcuts">
                 <i class="bi bi-keyboard" aria-hidden="true"></i>
               </button>
-              <button id="fs-rotate-btn" type="button" class="btn btn-sm btn-outline-light" aria-label="Toggle landscape orientation">
+              <button id="fs-rotate-btn" type="button" class="btn btn-sm btn-outline-light pd-hud-btn" aria-label="Toggle landscape orientation">
                 <i class="bi bi-phone-landscape" aria-hidden="true"></i>
               </button>
-              <button id="fs-exit-btn" type="button" class="btn btn-sm btn-danger" aria-label="Exit fullscreen">
+              <button id="fs-exit-btn" type="button" class="btn btn-sm btn-danger pd-hud-btn" aria-label="Exit fullscreen">
                 <i class="bi bi-fullscreen-exit" aria-hidden="true"></i>
               </button>
             </div>
@@ -168,17 +171,18 @@
             <!-- Resizable Draggable Laptop Touchpad Dock -->
             <div id="fs-floating-dock" class="pd-fs-dock pd-dock-md d-none" role="region" aria-label="Floating laptop touchpad">
               <div class="pd-fs-dock-header d-flex align-items-center justify-content-between gap-1 px-2 py-1">
-                <button id="fs-dock-drag-handle" type="button" class="btn btn-sm btn-dark pd-drag-handle flex-grow-1 text-start py-1" aria-label="Drag touchpad handle. Use arrow keys to move.">
+                <button id="fs-dock-drag-handle" type="button" class="btn btn-sm btn-dark pd-drag-handle pd-dock-btn flex-grow-1 text-start" aria-label="Drag touchpad handle. Use arrow keys to move.">
                   <i class="bi bi-grip-horizontal me-1 text-info" aria-hidden="true"></i>
-                  <span class="small fw-semibold">Touchpad</span>
+                  <span class="fw-semibold">Pad</span>
                 </button>
-                <div class="btn-group btn-group-sm" role="group" aria-label="Touchpad size">
-                  <button type="button" class="btn btn-outline-secondary dock-size-btn" data-size="sm">S</button>
-                  <button type="button" class="btn btn-info dock-size-btn active" data-size="md">M</button>
-                  <button type="button" class="btn btn-outline-secondary dock-size-btn" data-size="lg">L</button>
+                <div class="btn-group btn-group-sm flex-shrink-0" role="group" aria-label="Touchpad size">
+                  <button type="button" class="btn btn-outline-secondary pd-dock-btn dock-size-btn" data-size="sm">S</button>
+                  <button type="button" class="btn btn-info pd-dock-btn dock-size-btn active" data-size="md">M</button>
+                  <button type="button" class="btn btn-outline-secondary pd-dock-btn dock-size-btn" data-size="lg">L</button>
                 </div>
-                <button id="fs-drag-lock-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Toggle mouse drag lock">Drag</button>
-                <button id="fs-dock-collapse-btn" type="button" class="btn btn-sm btn-outline-secondary" aria-label="Minimize or expand touchpad">
+                <button id="fs-speed-cycle-btn" type="button" class="btn btn-sm btn-outline-info pd-dock-btn pd-mono flex-shrink-0" aria-label="Cycle cursor speed">2.5x</button>
+                <button id="fs-drag-lock-btn" type="button" class="btn btn-sm btn-outline-secondary pd-dock-btn flex-shrink-0" aria-label="Toggle mouse drag lock">Drag</button>
+                <button id="fs-dock-collapse-btn" type="button" class="btn btn-sm btn-outline-secondary pd-dock-btn flex-shrink-0" aria-label="Minimize or expand touchpad">
                   <i class="bi bi-chevron-down" aria-hidden="true"></i>
                 </button>
               </div>
@@ -224,6 +228,11 @@
 
         <!-- Touchpad & Mouse Buttons -->
         <div class="pd-card p-3 vstack gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <span class="small text-secondary text-nowrap">Cursor Speed</span>
+            <input id="cursor-speed-slider" type="range" class="form-range flex-grow-1" min="1" max="5" step="0.5" value="2.5" aria-label="Cursor speed">
+            <span id="cursor-speed-label" class="small pd-mono text-info">2.5x</span>
+          </div>
           <div id="touchpad-area" class="pd-touchpad">
             <div class="text-center px-3">
               <i class="bi bi-hand-index-thumb fs-4 d-block mb-1" aria-hidden="true"></i>
