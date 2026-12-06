@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
 import sys
+from pathlib import Path
 
 import qrcode
 import uvicorn
@@ -14,17 +16,43 @@ from agent.tray import TrayController
 from agent.tunnel import TunnelManager, ensure_cloudflared
 
 
-def _print_qr(url: str) -> None:
-    qr = qrcode.QRCode(border=1)
+def _configure_console_encoding() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _print_qr(url: str, qr_png_path: Path | None = None) -> None:
+    qr = qrcode.QRCode(border=2)
     qr.add_data(url)
     qr.make(fit=True)
-    qr.print_ascii(invert=True)
+
+    if qr_png_path is not None:
+        try:
+            img = qr.make_image(fill_color="black", back_color="white")
+            img.save(qr_png_path)
+        except Exception:
+            pass
+
+    try:
+        qr.print_ascii(invert=True)
+    except UnicodeEncodeError:
+        # Pure-ASCII fallback for cp1252/legacy Windows consoles
+        matrix = qr.get_matrix()
+        for row in matrix:
+            print("".join("  " if cell else "##" for cell in row))
+    sys.stdout.flush()
 
 
 def main() -> int:
     multiprocessing.freeze_support()
+    _configure_console_encoding()
     settings = load_settings()
     tray_ref: list[TrayController | None] = [None]
+    qr_png_path = settings.data_dir / "pairing_qr.png"
 
     def on_ws_change(count: int) -> None:
         if tray_ref[0]:
@@ -36,20 +64,21 @@ def main() -> int:
     challenge = security.create_pairing_code(ttl_sec=180)
     local_url = f"http://{settings.host}:{settings.port}"
 
-    print("=" * 60)
-    print("PocketDesk Host Agent")
-    print("=" * 60)
-    print(f"Local Loopback URL : {local_url}")
-    print(f"Runtime State Dir  : {settings.data_dir}")
-    print(f"6-Digit Pair Code  : {challenge.code}  (valid 3 minutes)")
-    print("-" * 60)
+    print("=" * 60, flush=True)
+    print("PocketDesk Host Agent", flush=True)
+    print("=" * 60, flush=True)
+    print(f"Local Loopback URL : {local_url}", flush=True)
+    print(f"Runtime State Dir  : {settings.data_dir}", flush=True)
+    print(f"6-Digit Pair Code  : {challenge.code}  (valid 3 minutes)", flush=True)
+    print("-" * 60, flush=True)
 
     def on_tunnel_url(public_url: str) -> None:
         security.register_tunnel_url(public_url)
         pair_qr_url = f"{public_url.rstrip('/')}/#pair={challenge.code}"
-        print(f"\n[VPN-Proof Tunnel Ready] Open on your phone or scan QR:\n  {public_url}\n")
-        _print_qr(pair_qr_url)
-        print(f"\nPairing Code: {challenge.code}\n")
+        print(f"\n[VPN-Proof Tunnel Ready] Open on your phone or scan QR:\n  {public_url}\n", flush=True)
+        _print_qr(pair_qr_url, qr_png_path=qr_png_path)
+        print(f"\nPairing Code : {challenge.code}", flush=True)
+        print(f"QR Image     : {qr_png_path}\n", flush=True)
 
     cloudflared_exe = ensure_cloudflared(settings.data_dir)
     tunnel = TunnelManager(
@@ -60,20 +89,24 @@ def main() -> int:
         exe_path=cloudflared_exe,
     )
     if tunnel.start():
-        print("Starting outbound Cloudflare Tunnel (cloudflared)...")
+        print("Starting outbound Cloudflare Tunnel (cloudflared)...", flush=True)
     else:
-        print("[Notice] cloudflared unavailable. Running locally at", local_url)
+        print("[Notice] cloudflared unavailable. Running locally at", local_url, flush=True)
 
     config = uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning")
     server = uvicorn.Server(config)
 
     def new_pairing() -> str:
         c = security.create_pairing_code(ttl_sec=180)
-        print(f"\n[New Pairing Code] {c.code} (valid 3 minutes)")
+        print(f"\n[New Pairing Code] {c.code} (valid 3 minutes)", flush=True)
         if tunnel.public_url:
-            _print_qr(f"{tunnel.public_url.rstrip('/')}/#pair={c.code}")
-        print()
+            _print_qr(f"{tunnel.public_url.rstrip('/')}/#pair={c.code}", qr_png_path=qr_png_path)
+        print(flush=True)
         return c.code
+
+    def show_qr() -> None:
+        if qr_png_path.exists() and os.name == "nt":
+            os.startfile(str(qr_png_path))  # type: ignore[attr-defined]
 
     def shutdown_all() -> None:
         tunnel.stop()
@@ -85,6 +118,7 @@ def main() -> int:
             on_kill_switch=security.engage_kill_switch,
             on_reset_kill=security.reset_kill_switch,
             on_exit=shutdown_all,
+            on_show_qr=show_qr,
         )
         tray_ref[0] = tray
         tray.start()
@@ -92,7 +126,7 @@ def main() -> int:
     try:
         server.run()
     except Exception as exc:
-        print(f"\n[Error] Server stopped unexpectedly: {exc}")
+        print(f"\n[Error] Server stopped unexpectedly: {exc}", flush=True)
         if getattr(sys, "frozen", False):
             input("Press Enter to exit...")
         return 1

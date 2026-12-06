@@ -27,22 +27,31 @@ class TrayController:
         on_kill_switch: Callable[[], None],
         on_reset_kill: Callable[[], None],
         on_exit: Callable[[], None],
+        on_show_qr: Callable[[], None] | None = None,
     ) -> None:
         self.on_new_pairing = on_new_pairing
         self.on_kill_switch = on_kill_switch
         self.on_reset_kill = on_reset_kill
         self.on_exit = on_exit
+        self.on_show_qr = on_show_qr
         self._icon: pystray.Icon | None = None
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
-        menu = pystray.Menu(
+        items = [
             pystray.MenuItem("New Pairing Code", self._handle_pairing),
-            pystray.MenuItem("Panic Kill Switch (Disconnect All)", self._handle_kill),
-            pystray.MenuItem("Reset Kill Switch", self._handle_reset),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Exit PocketDesk", self._handle_exit),
+        ]
+        if self.on_show_qr is not None:
+            items.append(pystray.MenuItem("Show Pairing QR", self._handle_show_qr))
+        items.extend(
+            [
+                pystray.MenuItem("Panic Kill Switch (Disconnect All)", self._handle_kill),
+                pystray.MenuItem("Reset Kill Switch", self._handle_reset),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Exit PocketDesk", self._handle_exit),
+            ]
         )
+        menu = pystray.Menu(*items)
         self._icon = pystray.Icon("PocketDesk", _make_icon_image("#38bdf8"), "PocketDesk Agent (Ready)", menu)
         self._thread = threading.Thread(target=self._icon.run, daemon=True)
         self._thread.start()
@@ -63,6 +72,10 @@ class TrayController:
             icon.notify(f"6-digit Pairing Code: {code} (valid 3 min)", "PocketDesk Pairing")
         except Exception:
             pass
+
+    def _handle_show_qr(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        if self.on_show_qr:
+            self.on_show_qr()
 
     def _handle_kill(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
         self.on_kill_switch()
