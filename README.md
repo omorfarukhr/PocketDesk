@@ -34,6 +34,16 @@ VPN-proof Windows PC remote control and file transfer Progressive Web App (PWA) 
    ```
 3. Scan the printed QR code (or open the tunnel URL) on your phone, enter the 6-digit pairing code and a Master Passphrase, and optionally install the PWA to your home screen.
 
+## Android APK (`android/`)
+
+You can also build the native Kotlin Android app (`PocketDesk.apk`) which wraps the HTTPS session with file upload/download support, saved hosts, and strict same-origin locking:
+
+```powershell
+.\scripts\build_apk.ps1
+```
+
+The compiled APK is output to `dist\PocketDesk.apk` (gitignored).
+
 ## Running Tests and Leak Check
 
 ```powershell

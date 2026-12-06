@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">PocketDesk</string>
+    <string name="connect_title">PocketDesk</string>
+    <string name="connect_subtitle">VPN-proof Windows PC Remote Control and File Transfer</string>
+    <string name="url_hint">Tunnel URL (https://...trycloudflare.com)</string>
+    <string name="label_hint">Host Label (optional)</string>
+    <string name="connect_btn">Connect to PC</string>
+    <string name="saved_hosts_title">Saved Hosts</string>
+    <string name="empty_hosts">No saved hosts yet. Start PocketDesk on your PC and enter the HTTPS tunnel URL above.</string>
+    <string name="invalid_url">Please enter a valid HTTPS tunnel URL (e.g. https://example.trycloudflare.com).</string>
+</resources>

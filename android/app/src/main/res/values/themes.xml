@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.PocketDesk" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/pd_accent</item>
+        <item name="colorOnPrimary">@color/pd_on_accent</item>
+        <item name="android:colorBackground">@color/pd_bg</item>
+        <item name="colorSurface">@color/pd_surface</item>
+        <item name="android:statusBarColor">@color/pd_bg</item>
+        <item name="android:navigationBarColor">@color/pd_bg</item>
+    </style>
+</resources>

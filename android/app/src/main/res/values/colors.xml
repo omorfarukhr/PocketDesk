@@ -1,0 +1,8 @@
+<resources>
+    <color name="pd_bg">#0B1120</color>
+    <color name="pd_surface">#111827</color>
+    <color name="pd_accent">#38BDF8</color>
+    <color name="pd_on_accent">#082F49</color>
+    <color name="pd_text">#E2E8F0</color>
+    <color name="pd_muted">#94A3B8</color>
+</resources>

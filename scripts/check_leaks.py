@@ -42,6 +42,11 @@ TEXT_EXTENSIONS = {
     ".bat",
     ".cmd",
     ".example",
+    ".kt",
+    ".kts",
+    ".xml",
+    ".properties",
+    ".pro",
 }
 
 FORBIDDEN_FILENAMES = {
