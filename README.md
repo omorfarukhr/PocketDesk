@@ -42,7 +42,7 @@ You can also build the native Kotlin Android app (`PocketDesk.apk`) which wraps 
 .\scripts\build_apk.ps1
 ```
 
-The compiled APK is output to `dist\PocketDesk.apk` (gitignored).
+The compiled APK is output to `dist\PocketDesk-v<version>.apk` (gitignored).
 
 ## Running Tests and Leak Check
 

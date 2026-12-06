@@ -2,6 +2,11 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $AndroidDir = Join-Path $RepoRoot "android"
 $DistDir = Join-Path $RepoRoot "dist"
+$AppGradle = Join-Path $AndroidDir "app\build.gradle.kts"
+
+$GradleText = Get-Content $AppGradle -Raw
+$VersionMatch = [regex]::Match($GradleText, 'versionName\s*=\s*"([^"]+)"')
+$Version = if ($VersionMatch.Success) { $VersionMatch.Groups[1].Value } else { "0.1.0" }
 
 $SdkPath = $env:ANDROID_HOME
 if (-not $SdkPath) {
@@ -37,12 +42,14 @@ try {
     Pop-Location
 }
 
-$BuiltApk = Join-Path $AndroidDir "app\build\outputs\apk\debug\app-debug.apk"
-if (-not (Test-Path $BuiltApk)) {
-    throw "Expected APK not found at $BuiltApk"
+$ApkDir = Join-Path $AndroidDir "app\build\outputs\apk\debug"
+$BuiltApk = Get-ChildItem $ApkDir -Filter "*.apk" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $BuiltApk) {
+    throw "Expected APK not found in $ApkDir"
 }
 
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
-$OutApk = Join-Path $DistDir "PocketDesk.apk"
-Copy-Item $BuiltApk $OutApk -Force
+Remove-Item (Join-Path $DistDir "PocketDesk*.apk") -Force -ErrorAction SilentlyContinue
+$OutApk = Join-Path $DistDir "PocketDesk-v$Version.apk"
+Copy-Item $BuiltApk.FullName $OutApk -Force
 Write-Host "Built APK ready at: $OutApk"
