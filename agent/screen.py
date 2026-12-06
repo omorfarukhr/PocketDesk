@@ -158,7 +158,7 @@ class ScreenController:
         self._input_lock = threading.Lock()
 
     def list_monitors(self) -> list[dict[str, Any]]:
-        with mss.mss() as sct:
+        with mss.MSS() as sct:
             return [
                 {
                     "index": idx,
@@ -203,7 +203,7 @@ class ScreenController:
 
     def capture_jpeg(self, monitor_index: int = 1, max_width: int = 1280, quality: int = 65) -> tuple[bytes, int, int]:
         """Capture screen as compressed JPEG bytes with cursor overlay and return (jpeg_bytes, src_w, src_h)."""
-        with mss.mss() as sct:
+        with mss.MSS() as sct:
             monitors = sct.monitors
             idx = monitor_index if 1 <= monitor_index < len(monitors) else 1
             mon = monitors[idx]
@@ -250,7 +250,7 @@ class ScreenController:
             return
         nx = max(0.0, min(1.0, float(nx)))
         ny = max(0.0, min(1.0, float(ny)))
-        with mss.mss() as sct:
+        with mss.MSS() as sct:
             idx = monitor_index if 1 <= monitor_index < len(sct.monitors) else 1
             mon = sct.monitors[idx]
             target_x = mon["left"] + int(round(nx * max(1, mon["width"] - 1)))
