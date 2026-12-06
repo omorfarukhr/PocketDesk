@@ -1,4 +1,4 @@
-const CACHE_NAME = "pocketdesk-shell-v2";
+const CACHE_NAME = "pocketdesk-shell-v3";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",

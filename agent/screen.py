@@ -11,7 +11,7 @@ from ctypes import wintypes
 from typing import Any
 
 import mss
-from PIL import Image
+from PIL import Image, ImageDraw
 
 IS_WINDOWS = os.name == "nt"
 
@@ -125,9 +125,30 @@ if IS_WINDOWS:
             ("union", _INPUTunion),
         ]
 
+    class CURSORINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("hCursor", wintypes.HANDLE),
+            ("ptScreenPos", wintypes.POINT),
+        ]
+
     _user32 = ctypes.windll.user32
     _SendInput = _user32.SendInput
     _GetSystemMetrics = _user32.GetSystemMetrics
+    _GetCursorInfo = _user32.GetCursorInfo
+
+    # Ensure physical-pixel consistency across mss, GetCursorInfo, and SendInput on scaled displays
+    try:
+        _user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+    except Exception:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            try:
+                _user32.SetProcessDPIAware()
+            except Exception:
+                pass
 
 
 class ScreenController:
@@ -150,8 +171,38 @@ class ScreenController:
                 if idx > 0
             ]
 
+    def _get_cursor_pos(self) -> tuple[int, int] | None:
+        if not IS_WINDOWS:
+            return None
+        ci = CURSORINFO()
+        ci.cbSize = ctypes.sizeof(CURSORINFO)
+        if not _GetCursorInfo(ctypes.byref(ci)):
+            return None
+        if not (ci.flags & 0x00000001):  # CURSOR_SHOWING
+            return None
+        return int(ci.ptScreenPos.x), int(ci.ptScreenPos.y)
+
+    @staticmethod
+    def draw_cursor_overlay(img: Image.Image, x: int, y: int) -> None:
+        """Draw a sharp high-contrast pointer at (x, y) on the output frame."""
+        w, h = img.size
+        if not (0 <= x < w and 0 <= y < h):
+            return
+        draw = ImageDraw.Draw(img)
+        s = max(1.0, w / 1280.0)
+        poly = [
+            (x, y),
+            (x, y + int(18 * s)),
+            (x + int(5 * s), y + int(14 * s)),
+            (x + int(9 * s), y + int(22 * s)),
+            (x + int(12 * s), y + int(20 * s)),
+            (x + int(8 * s), y + int(13 * s)),
+            (x + int(14 * s), y + int(13 * s)),
+        ]
+        draw.polygon(poly, fill=(255, 255, 255), outline=(0, 0, 0))
+
     def capture_jpeg(self, monitor_index: int = 1, max_width: int = 1280, quality: int = 65) -> tuple[bytes, int, int]:
-        """Capture screen as compressed JPEG bytes and return (jpeg_bytes, src_w, src_h)."""
+        """Capture screen as compressed JPEG bytes with cursor overlay and return (jpeg_bytes, src_w, src_h)."""
         with mss.mss() as sct:
             monitors = sct.monitors
             idx = monitor_index if 1 <= monitor_index < len(monitors) else 1
@@ -159,9 +210,22 @@ class ScreenController:
             raw = sct.grab(mon)
             img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
             src_w, src_h = img.size
+            out_w, out_h = src_w, src_h
             if max_width > 0 and src_w > max_width:
                 ratio = max_width / float(src_w)
-                img = img.resize((max_width, max(1, int(src_h * ratio))), Image.Resampling.BILINEAR)
+                out_w = max_width
+                out_h = max(1, int(src_h * ratio))
+                img = img.resize((out_w, out_h), Image.Resampling.BILINEAR)
+
+            cursor = self._get_cursor_pos()
+            if cursor is not None:
+                rel_x = cursor[0] - mon["left"]
+                rel_y = cursor[1] - mon["top"]
+                if 0 <= rel_x < src_w and 0 <= rel_y < src_h:
+                    draw_x = int((rel_x / float(src_w)) * out_w)
+                    draw_y = int((rel_y / float(src_h)) * out_h)
+                    self.draw_cursor_overlay(img, draw_x, draw_y)
+
             buf = io.BytesIO()
             img.save(buf, format="JPEG", quality=max(20, min(95, quality)), optimize=False)
             return buf.getvalue(), src_w, src_h
@@ -189,8 +253,8 @@ class ScreenController:
         with mss.mss() as sct:
             idx = monitor_index if 1 <= monitor_index < len(sct.monitors) else 1
             mon = sct.monitors[idx]
-            target_x = mon["left"] + int(nx * mon["width"])
-            target_y = mon["top"] + int(ny * mon["height"])
+            target_x = mon["left"] + int(round(nx * max(1, mon["width"] - 1)))
+            target_y = mon["top"] + int(round(ny * max(1, mon["height"] - 1)))
 
         v_left = _GetSystemMetrics(76)  # SM_XVIRTUALSCREEN
         v_top = _GetSystemMetrics(77)   # SM_YVIRTUALSCREEN

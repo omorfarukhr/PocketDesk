@@ -444,10 +444,35 @@ function setupControls() {
     if (txt) sendControl({ type: "type_text", text: txt });
   });
 
-  function clickAtClientPoint(clientX, clientY) {
+  function getRenderedImageRect() {
     const rect = img.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
+    if (!rect.width || !rect.height) return null;
+    const natW = img.naturalWidth || rect.width;
+    const natH = img.naturalHeight || rect.height;
+    const boxRatio = rect.width / rect.height;
+    const imgRatio = natW / natH;
+
+    let drawW = rect.width;
+    let drawH = rect.height;
+    let drawLeft = rect.left;
+    let drawTop = rect.top;
+
+    if (imgRatio > boxRatio) {
+      drawH = rect.width / imgRatio;
+      drawTop = rect.top + (rect.height - drawH) / 2;
+    } else {
+      drawW = rect.height * imgRatio;
+      drawLeft = rect.left + (rect.width - drawW) / 2;
+    }
+    return { left: drawLeft, top: drawTop, width: drawW, height: drawH };
+  }
+
+  function clickAtClientPoint(clientX, clientY) {
+    const rect = getRenderedImageRect();
+    if (!rect || !rect.width || !rect.height) return;
+    if (clientX < rect.left || clientX > rect.left + rect.width || clientY < rect.top || clientY > rect.top + rect.height) {
+      return;
+    }
     const nx = (clientX - rect.left) / rect.width;
     const ny = (clientY - rect.top) / rect.height;
     sendControl({ type: "mouse_abs", nx, ny });
