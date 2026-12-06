@@ -50,6 +50,8 @@ You can also build the native Kotlin Android app (`PocketDesk.apk`) which wraps 
 
 ```powershell
 .\scripts\build_apk.ps1
+# Or automatically bump versionCode and patch version:
+.\scripts\build_apk.ps1 -BumpPatch
 ```
 
 The compiled APK is output to `dist\PocketDesk-v<version>.apk` (gitignored).

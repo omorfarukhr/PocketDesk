@@ -1,3 +1,7 @@
+param(
+    [switch]$BumpPatch
+)
+
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $AndroidDir = Join-Path $RepoRoot "android"
@@ -5,8 +9,22 @@ $DistDir = Join-Path $RepoRoot "dist"
 $AppGradle = Join-Path $AndroidDir "app\build.gradle.kts"
 
 $GradleText = Get-Content $AppGradle -Raw
-$VersionMatch = [regex]::Match($GradleText, 'versionName\s*=\s*"([^"]+)"')
-$Version = if ($VersionMatch.Success) { $VersionMatch.Groups[1].Value } else { "0.1.0" }
+$CodeMatch = [regex]::Match($GradleText, 'versionCode\s*=\s*(\d+)')
+$VerMatch = [regex]::Match($GradleText, 'versionName\s*=\s*"([^"]+)"')
+$VersionCode = if ($CodeMatch.Success) { [int]$CodeMatch.Groups[1].Value } else { 1 }
+$Version = if ($VerMatch.Success) { $VerMatch.Groups[1].Value } else { "0.2.0" }
+
+if ($BumpPatch) {
+    $Parts = $Version.Split(".")
+    if ($Parts.Length -eq 3) {
+        $Version = "$($Parts[0]).$($Parts[1]).$([int]$Parts[2] + 1)"
+    }
+    $VersionCode += 1
+    $GradleText = [regex]::Replace($GradleText, 'versionCode\s*=\s*\d+', "versionCode = $VersionCode")
+    $GradleText = [regex]::Replace($GradleText, 'versionName\s*=\s*"[^"]+"', "versionName = `"$Version`"")
+    Set-Content -Path $AppGradle -Value $GradleText -Encoding UTF8 -NoNewline
+    Write-Host "Bumped Android version to v$Version (versionCode=$VersionCode)"
+}
 
 $SdkPath = $env:ANDROID_HOME
 if (-not $SdkPath) {
